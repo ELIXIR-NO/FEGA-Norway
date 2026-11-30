@@ -138,7 +138,7 @@ stages run and what they run against.
 
 | | `fega` | `egadev` | `gdi` |
 |---|---|---|---|
-| Stages | 11 | 6 | none |
+| Stages | 10 | 6 | none |
 | Upload | `lega-commander` | proxy API directly | |
 | Negative check | C1 forged visa | not run | |
 | Finalize (Postgres mTLS) | yes | not run | |
