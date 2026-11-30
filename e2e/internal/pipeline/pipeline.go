@@ -69,7 +69,7 @@ func runRed(ctx context.Context, s *state.State, name string, steps []step) erro
 }
 
 // RunGreenLocal runs the FEGA pipeline against the mocked stack:
-// ProxyWebpage -> C1 -> upload -> ingest -> accession -> finalize -> mapping -> inbox-cleanup ->
+// ProxyWebpage -> upload -> ingest -> accession -> finalize -> mapping -> inbox-cleanup ->
 // release -> download -> export.
 func RunGreenLocal(ctx context.Context, s *state.State) error {
 	return run(ctx, s, "FEGA (local) green pipeline", []step{
