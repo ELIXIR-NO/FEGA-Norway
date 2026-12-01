@@ -10,6 +10,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import no.elixir.tsdapimock.core.exceptions.CredentialsMismatchException;
@@ -117,6 +118,17 @@ public class EgaFilesService {
 
     final String PAGE_NUMBER = "1";
     return new OutboxFileListingDto(tsdFiles, PAGE_NUMBER);
+  }
+
+  public Optional<File> findInboxFile(
+      String authorizationHeader, String project, String userName, String fileName) {
+    if (!authorizationHeader.startsWith("Bearer ")) {
+      throw new IllegalArgumentException("Header must contain a bearer auth token");
+    }
+    if (!jwtService.verify(authorizationHeader)) {
+      throw new CredentialsMismatchException("Invalid authorization token");
+    }
+    return resumables.findInboxFile(project, userName, fileName);
   }
 
   /** Creates a TSDFileDto record from a File object. */

@@ -10,10 +10,13 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import javax.net.ssl.*;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -34,6 +37,8 @@ public class TSDFileAPIClient {
   private static final String BEARER = "Bearer ";
   private static final String USER_CLAIM = "user";
   private static final String ID_TOKEN = "idtoken";
+  private static final Pattern NOT_IN_A_PATH_SEGMENT =
+      Pattern.compile("[/\\\\?#%\\p{Cntrl}]|^\\s|\\s$");
 
   private final Gson gson = new Gson();
 
@@ -69,6 +74,50 @@ public class TSDFileAPIClient {
         new Request.Builder().url(url).addHeader("Authorization", BEARER + token).build();
 
     return execute(request, TSDFiles.class, TSDFiles::new);
+  }
+
+  /**
+   * Looks up one uploaded file with a HEAD request, which TSD answers without listing the folder.
+   * TSD answers 404 both for a missing file and for a folder it has not created yet.
+   *
+   * @param token Auth token to use.
+   * @param appId TSD application ID.
+   * @param fileName File name to look up, as it was uploaded.
+   * @return API response holding the file on a 2xx, and no files otherwise.
+   * @throws IOException In case of I/O related errors.
+   * @throws IllegalArgumentException If the file name is not a single path segment.
+   */
+  public TSDFiles findFile(String token, String appId, String fileName) throws IOException {
+    // The name is joined into the URL as is, so it must not reach another path on TSD. OkHttp drops
+    // control characters and surrounding whitespace before it resolves dot segments, so a name
+    // carrying them could still turn into one.
+    if (fileName.equals(".")
+        || fileName.equals("..")
+        || NOT_IN_A_PATH_SEGMENT.matcher(fileName).find()) {
+      throw new IllegalArgumentException("File name is not a single path segment");
+    }
+    String url = getURL(getEndpoint(token, appId, "/files/" + fileName));
+    Request request =
+        new Request.Builder().url(url).addHeader("Authorization", BEARER + token).head().build();
+
+    return execute(
+        request,
+        response -> {
+          TSDFile file = new TSDFile();
+          file.setFileName(fileName);
+          // A HEAD response has no body, so the size is only in the header.
+          String contentLength = response.header("Content-Length");
+          file.setSize(contentLength == null ? null : Long.valueOf(contentLength));
+          file.setMimeType(response.header("Content-Type"));
+          return filesOf(List.of(file));
+        },
+        () -> filesOf(List.of()));
+  }
+
+  private static TSDFiles filesOf(List<TSDFile> files) {
+    TSDFiles tsdFiles = new TSDFiles();
+    tsdFiles.setFiles(new ArrayList<>(files));
+    return tsdFiles;
   }
 
   /**
@@ -347,16 +396,27 @@ public class TSDFileAPIClient {
    */
   private <T extends TSDFileAPIResponse> T execute(
       Request request, Class<T> type, Supplier<T> empty) throws IOException {
+    return execute(
+        request,
+        response -> {
+          try {
+            return gson.fromJson(response.body().string(), type);
+          } catch (JsonParseException e) {
+            throw new IOException(
+                "TSD answered HTTP " + response.code() + " with a body that is not valid JSON", e);
+          }
+        },
+        empty);
+  }
+
+  /**
+   * Sends the request and reads TSD's status first; {@code onSuccess} reads the response only on
+   * 2xx, and {@code empty} stands in for it otherwise.
+   */
+  private <T extends TSDFileAPIResponse> T execute(
+      Request request, SuccessReader<T> onSuccess, Supplier<T> empty) throws IOException {
     try (Response response = httpClient.newCall(request).execute()) {
-      T result = null;
-      if (response.isSuccessful()) {
-        try {
-          result = gson.fromJson(response.body().string(), type);
-        } catch (JsonParseException e) {
-          throw new IOException(
-              "TSD answered HTTP " + response.code() + " with a body that is not valid JSON", e);
-        }
-      }
+      T result = response.isSuccessful() ? onSuccess.read(response) : null;
       if (result == null) {
         result = empty.get();
       }
@@ -364,6 +424,12 @@ public class TSDFileAPIClient {
       result.setStatusText(response.message());
       return result;
     }
+  }
+
+  /** Reads a 2xx response into the call's result. */
+  @FunctionalInterface
+  private interface SuccessReader<T> {
+    T read(Response response) throws IOException;
   }
 
   private static boolean isSuccessful(TSDFileAPIResponse response) {

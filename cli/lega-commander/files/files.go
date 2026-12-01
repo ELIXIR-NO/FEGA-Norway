@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -23,12 +24,16 @@ type File struct {
 // FileManager interface provides method for managing uploaded files.
 type FileManager interface {
 	ListFiles(inbox bool, page, perPage int, fetchAll bool) (*[]File, error)
+	InboxHasFile(fileName string) (bool, error)
 	DeleteFile(fileName string) error
 }
 
 type defaultFileManager struct {
 	client requests.Client
 }
+
+// folderNotFoundCode is the problem+json code the proxy answers with when TSD has not created the user's folder yet.
+const folderNotFoundCode = "FOLDER_NOT_FOUND"
 
 // Represents an error message to handle a missing or empty folder
 type FolderNotFoundError struct {
@@ -57,6 +62,36 @@ func (fm defaultFileManager) ListFiles(
 	page, perPage int,
 	fetchAll bool,
 ) (*[]File, error) {
+	return fm.listFiles(inbox, page, perPage, fetchAll, "")
+}
+
+// InboxHasFile reports whether the inbox holds a file named fileName. The proxy answers for that
+// one file; a proxy that predates the fileName parameter ignores it and lists the whole inbox,
+// which is searched instead. A folder TSD has not created yet holds no files; the proxy reports it
+// as a 403 naming a null listing, or as a 404 problem with the code FOLDER_NOT_FOUND.
+func (fm defaultFileManager) InboxHasFile(fileName string) (bool, error) {
+	inbox, err := fm.listFiles(true, 0, 50000, true, fileName)
+	var folderNotFound *FolderNotFoundError
+	if errors.As(err, &folderNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, file := range *inbox {
+		if filepath.Base(file.FileName) == fileName {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (fm defaultFileManager) listFiles(
+	inbox bool,
+	page, perPage int,
+	fetchAll bool,
+	fileName string,
+) (*[]File, error) {
 
 	cfg := conf.NewConfiguration()
 
@@ -75,6 +110,9 @@ func (fm defaultFileManager) ListFiles(
 			"page":     strconv.Itoa(current),
 			"per_page": strconv.Itoa(perPage),
 		}
+		if fileName != "" {
+			params["fileName"] = fileName
+		}
 		resp, err := fm.client.DoRequest(
 			http.MethodGet,
 			cfg.GetLocalEGAInstanceURL()+"/files",
@@ -87,6 +125,16 @@ func (fm defaultFileManager) ListFiles(
 			return nil, err
 		}
 
+		// Only the proxy's own code counts: a bare 404 can also be a wrong LOCAL_EGA_INSTANCE_URL or a gateway.
+		// It is read for the one-file lookup only, so a plain listing of a missing folder stays an error.
+		if fileName != "" && resp.StatusCode == http.StatusNotFound {
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if code, _ := jsonparser.GetString(body, "code"); code == folderNotFoundCode {
+				return nil, &FolderNotFoundError{}
+			}
+			return nil, errors.New(resp.Status)
+		}
 		if resp.StatusCode == http.StatusForbidden {
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
