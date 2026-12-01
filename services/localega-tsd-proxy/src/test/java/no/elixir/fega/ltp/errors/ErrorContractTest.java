@@ -355,6 +355,28 @@ class ErrorContractTest {
         ErrorCode.MISSING_CREDENTIALS);
   }
 
+  /** A file name must not route an inbox lookup to the outbox handler, which skips EGA auth. */
+  @Test
+  void aFileLookupNeedsEgaCredentialsOnTheInboxOnly() throws Exception {
+    when(tsd.listFiles(eq(TSD_TOKEN), eq("egaout"), anyInt(), anyInt()))
+        .thenReturn(listing(200, List.of()));
+
+    MvcResult outbox =
+        mvc.perform(
+                get("/files")
+                    .param("inbox", "false")
+                    .param("fileName", "a.c4gh")
+                    .header(PROXY_AUTHORIZATION, bearer()))
+            .andReturn();
+    assertThat(outbox.getResponse().getStatus()).isEqualTo(200);
+
+    assertProblem(
+        get("/files").param("fileName", "a.c4gh").header(PROXY_AUTHORIZATION, bearer()),
+        ErrorCode.MISSING_CREDENTIALS);
+    verify(tsd, never()).listFiles(anyString(), eq("ega"), anyInt(), anyInt());
+    verify(tsd, never()).findFile(anyString(), anyString(), anyString());
+  }
+
   /**
    * Only the exact "false" routes to the outbox, so the other old spellings must not list the
    * inbox.

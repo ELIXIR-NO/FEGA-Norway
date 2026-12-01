@@ -190,29 +190,19 @@ func (s defaultStreamer) uploadFile(file *os.File, stat os.FileInfo, uploadID *s
 	fileName := filepath.Base(file.Name())
 	var err error
 
-	// List user's files already in inbox to avoid accidental overwrites
-	// Backend pagination is 0-based; start at page=0
+	// Check the inbox first to avoid accidental overwrites
 	if !noDuplicateCheck {
-		filesList, err := s.fileManager.ListFiles(
-			true,
-			0,
-			50000,
-			true,
-		)
+		inInbox, err := s.fileManager.InboxHasFile(fileName)
 		if err != nil {
 			fmt.Println("Could not read previous uploaded files, this is ok if it's your first upload")
-		} else {
-			for _, uploadedFile := range *filesList {
-				if fileName == filepath.Base(uploadedFile.FileName) {
-					return fmt.Errorf(
-						"File %s is already in the inbox.\n"+
-							"If you want to replace it, remove it first using:\n"+
-							"  lega-commander inbox -d %s",
-						file.Name(),
-						filepath.Base(uploadedFile.FileName),
-					)
-				}
-			}
+		} else if inInbox {
+			return fmt.Errorf(
+				"File %s is already in the inbox.\n"+
+					"If you want to replace it, remove it first using:\n"+
+					"  lega-commander inbox -d %s",
+				file.Name(),
+				fileName,
+			)
 		}
 	}
 
@@ -457,21 +447,13 @@ func (s *defaultStreamer) uploadFileWithoutProxy(file *os.File, stat os.FileInfo
 	fileName := filepath.Base(file.Name())
 	var err error
 
-	// Backend pagination is 0-based; start at page=0
 	if !noDuplicateCheck {
-		filesList, err := s.fileManager.ListFiles(
-			true,
-			0,
-			50000,
-			true,
-		)
+		inInbox, err := s.fileManager.InboxHasFile(fileName)
 		if err != nil {
 			return err
 		}
-		for _, uploadedFile := range *filesList {
-			if fileName == filepath.Base(uploadedFile.FileName) {
-				return errors.New("File " + file.Name() + " is already uploaded. Please, remove it from the Inbox first: lega-commander inbox -d " + filepath.Base(uploadedFile.FileName))
-			}
+		if inInbox {
+			return errors.New("File " + file.Name() + " is already uploaded. Please, remove it from the Inbox first: lega-commander inbox -d " + fileName)
 		}
 	}
 	configuration := conf.NewConfiguration()
