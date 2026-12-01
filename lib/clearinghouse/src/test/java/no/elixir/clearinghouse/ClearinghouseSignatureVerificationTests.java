@@ -127,6 +127,16 @@ public class ClearinghouseSignatureVerificationTests {
                 forgedAccessToken, oidcConfigEndpoint));
   }
 
+  /** As above, but for the PEM-public-key entry point rather than OIDC discovery. */
+  @Test
+  public void forgedAccessTokenIsRejectedWithPEMPublicKey() {
+    Assertions.assertThrows(
+        SignatureException.class,
+        () ->
+            Clearinghouse.INSTANCE.verifyAndGetClaimsWithPEMPublicKey(
+                forgedAccessToken, trustedPemPublicKey));
+  }
+
   /** The proxy reaches the swallow through this wrapper, which must not absorb the failure. */
   @Test
   public void forgedVisaTokenIsRejectedThroughThePemWrapper() {

@@ -185,7 +185,15 @@ public class ClearinghouseTests {
   @Test
   public void verifyAndGetClaimsViaOidcDiscoveryTest() {
     Claims claims =
-        Clearinghouse.INSTANCE.verifyAndGetClaimsWithOidcUrl(accessToken, oidcConfigEndpoint.toString());
+        Clearinghouse.INSTANCE.verifyAndGetClaimsWithOidcUrl(
+            accessToken, oidcConfigEndpoint.toString());
+    Assertions.assertEquals("test@elixir-europe.org", claims.getSubject());
+  }
+
+  @SneakyThrows
+  @Test
+  public void verifyAndGetClaimsWithPEMPublicKeyTest() {
+    Claims claims = Clearinghouse.INSTANCE.verifyAndGetClaimsWithPEMPublicKey(accessToken, publicKey);
     Assertions.assertEquals("test@elixir-europe.org", claims.getSubject());
   }
 
