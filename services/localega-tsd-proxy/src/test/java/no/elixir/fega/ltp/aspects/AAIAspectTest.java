@@ -10,8 +10,10 @@ import static org.mockito.Mockito.when;
 import io.jsonwebtoken.security.SignatureException;
 import jakarta.servlet.http.HttpServletRequest;
 import no.elixir.fega.ltp.authentication.CEGACredentialsProvider;
+import no.elixir.fega.ltp.controllers.rest.ProxyController;
 import no.elixir.fega.ltp.services.TokenService;
 import org.aspectj.lang.ProceedingJoinPoint;
+import org.aspectj.lang.reflect.MethodSignature;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -62,5 +64,35 @@ class AAIAspectTest {
     assertThat(response).isInstanceOf(ResponseEntity.class);
     assertThat(((ResponseEntity<?>) response).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     verify(joinPoint, never()).proceed();
+  }
+
+  @Test
+  void authenticateCEGA_stillRequiresEgaCredentials_forAnInboxFileLookup() throws Throwable {
+    onGetFiles(true);
+
+    Object response = aspect.authenticateCEGA(joinPoint);
+
+    assertThat(((ResponseEntity<?>) response).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    verify(joinPoint, never()).proceed();
+  }
+
+  @Test
+  void authenticateCEGA_skipsEgaCredentials_forAnOutboxFileLookup() throws Throwable {
+    onGetFiles(false);
+
+    aspect.authenticateCEGA(joinPoint);
+
+    verify(joinPoint).proceed();
+  }
+
+  private void onGetFiles(boolean inbox) throws NoSuchMethodException {
+    MethodSignature signature = mock(MethodSignature.class);
+    when(signature.getMethod())
+        .thenReturn(
+            ProxyController.class.getMethod(
+                "getFiles", String.class, boolean.class, int.class, int.class, String.class));
+    when(joinPoint.getSignature()).thenReturn(signature);
+    when(joinPoint.getArgs()).thenReturn(new Object[] {"Bearer t", inbox, 0, 50000, "a.c4gh"});
+    when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn(null);
   }
 }

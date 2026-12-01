@@ -1,6 +1,7 @@
 package streaming
 
 import (
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -208,6 +209,93 @@ func TestDirectUploadFile(t *testing.T) {
 	err := directUploader.Upload(file.Name(), false, true, false)
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+// firstUploadClient answers the inbox listing as the proxy does for a user whose folder TSD has not
+// created yet, and everything else as mockClient does.
+type firstUploadClient struct {
+	mockClient
+}
+
+func (c firstUploadClient) DoRequest(method, url string, body io.Reader, headers, params map[string]string, username, password string) (*http.Response, error) {
+	if strings.HasSuffix(url, "/files") && method == http.MethodGet {
+		return &http.Response{
+			StatusCode: http.StatusForbidden,
+			Body:       io.NopCloser(strings.NewReader(`"tsdFiles" is null`)),
+		}, nil
+	}
+	return c.mockClient.DoRequest(method, url, body, headers, params, username, password)
+}
+
+func TestFirstUploadWithoutAnInboxFolder(t *testing.T) {
+	var client requests.Client = firstUploadClient{}
+	fileManager, err := files.NewFileManager(&client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumablesManager, err := resuming.NewResumablesManager(&client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, direct := range []bool{false, true} {
+		streamer, err := NewStreamer(&client, fileManager, resumablesManager, direct)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := streamer.Upload(file.Name(), false, direct, false); err != nil {
+			t.Errorf("direct=%v: %v", direct, err)
+		}
+	}
+}
+
+// inboxStub answers the duplicate check with inInbox and err.
+type inboxStub struct {
+	files.FileManager
+	inInbox bool
+	err     error
+}
+
+func (s inboxStub) InboxHasFile(string) (bool, error) {
+	return s.inInbox, s.err
+}
+
+func streamerWithInbox(t *testing.T, inbox inboxStub, direct bool) Streamer {
+	t.Helper()
+	var client requests.Client = mockClient{}
+	resumablesManager, err := resuming.NewResumablesManager(&client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamer, err := NewStreamer(&client, inbox, resumablesManager, direct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return streamer
+}
+
+func TestUploadRefusesAFileAlreadyInTheInbox(t *testing.T) {
+	err := streamerWithInbox(t, inboxStub{inInbox: true}, false).Upload(file.Name(), false, false, false)
+	if err == nil || !strings.Contains(err.Error(), "is already in the inbox") {
+		t.Errorf("error: %v (expected: already in the inbox)", err)
+	}
+
+	err = streamerWithInbox(t, inboxStub{inInbox: true}, true).Upload(file.Name(), false, true, false)
+	if err == nil || !strings.Contains(err.Error(), "is already uploaded") {
+		t.Errorf("direct error: %v (expected: already uploaded)", err)
+	}
+}
+
+func TestUploadWhenTheDuplicateCheckFails(t *testing.T) {
+	failing := inboxStub{err: errors.New("502 Bad Gateway")}
+
+	if err := streamerWithInbox(t, failing, false).Upload(file.Name(), false, false, false); err != nil {
+		t.Errorf("error: %v (expected: proxy mode uploads without the check)", err)
+	}
+
+	err := streamerWithInbox(t, failing, true).Upload(file.Name(), false, true, false)
+	if err == nil || err.Error() != "502 Bad Gateway" {
+		t.Errorf("direct error: %v (expected: direct mode stops on the check's failure)", err)
 	}
 }
 
