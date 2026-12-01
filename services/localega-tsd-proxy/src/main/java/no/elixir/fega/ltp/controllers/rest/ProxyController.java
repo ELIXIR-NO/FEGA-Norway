@@ -3,6 +3,7 @@ package no.elixir.fega.ltp.controllers.rest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import no.uio.ifi.tc.TSDFileAPIClient;
 import no.uio.ifi.tc.model.pojo.Chunk;
@@ -31,6 +32,9 @@ public class ProxyController {
 
   @Value("${tsd.app-out-id}")
   private String tsdAppOutId;
+
+  @Value("${tsd.file-lookup-enabled}")
+  private boolean fileLookupEnabled;
 
   @Autowired private TSDFileAPIClient tsdFileAPIClient;
 
@@ -120,10 +124,14 @@ public class ProxyController {
   }
 
   /**
-   * Lists uploaded or exported files.
+   * Lists uploaded or exported files. With a file name, and with <code>tsd.file-lookup-enabled
+   * </code> on, answers for that one file: the list holds the file or nothing. When the lookup is
+   * off or TSD cannot answer for one file, the answer is the plain listing page, which a client
+   * searches as it would without the file name.
    *
    * @param bearerAuthorization Elixir AAI token.
    * @param inbox <code>true</code> for listing inbox, <code>false</code> for listing outbox.
+   * @param fileName Name of the one file to look up.
    * @return List of uploaded files.
    */
   @GetMapping("/files")
@@ -131,19 +139,47 @@ public class ProxyController {
       @RequestHeader(HttpHeaders.PROXY_AUTHORIZATION) String bearerAuthorization,
       @RequestParam(value = "inbox", defaultValue = "true") boolean inbox,
       @RequestParam(value = "page", defaultValue = "0") int page,
-      @RequestParam(value = "per_page", defaultValue = "50000") int perPage)
+      @RequestParam(value = "per_page", defaultValue = "50000") int perPage,
+      @RequestParam(value = "fileName", required = false) String fileName)
       throws IOException {
 
     Token token =
         tsdFileAPIClient.getToken(tokenType, oidcType, getElixirAAIToken(bearerAuthorization));
+    String appId = inbox ? tsdAppId : tsdAppOutId;
 
-    TSDFiles tsdFiles =
-        tsdFileAPIClient.listFiles(token.getToken(), inbox ? tsdAppId : tsdAppOutId, page, perPage);
+    if (fileLookupEnabled && StringUtils.hasLength(fileName)) {
+      Optional<TSDFiles> found = findFile(token.getToken(), appId, fileName);
+      if (found.isPresent()) {
+        return ResponseEntity.ok(found.get());
+      }
+    }
+
+    TSDFiles tsdFiles = tsdFileAPIClient.listFiles(token.getToken(), appId, page, perPage);
 
     log.info(
         "Files returned: {}, page: {}, perPage: {}", tsdFiles.getFiles().size(), page, perPage);
 
     return ResponseEntity.ok(tsdFiles);
+  }
+
+  /**
+   * Asks TSD about one file, which spares it a listing that times out on a large inbox. TSD answers
+   * 404 for a missing folder as for a missing file; both mean the file is not there. Anything else
+   * (a name that is not a single path segment, HEAD not allowed on the backend, a reserved name, a
+   * failure) gives an empty optional, so the caller falls back to the listing.
+   */
+  private Optional<TSDFiles> findFile(String token, String appId, String fileName) {
+    try {
+      TSDFiles found = tsdFileAPIClient.findFile(token, appId, fileName);
+      HttpStatusCode status = HttpStatusCode.valueOf(found.getStatusCode());
+      if (status.is2xxSuccessful() || status.isSameCodeAs(HttpStatus.NOT_FOUND)) {
+        return Optional.of(found);
+      }
+      log.warn("TSD lookup answered {}, falling back to the listing", found.getStatusCode());
+    } catch (IOException | IllegalArgumentException e) {
+      log.warn("TSD lookup failed, falling back to the listing", e);
+    }
+    return Optional.empty();
   }
 
   /**
