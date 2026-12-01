@@ -115,9 +115,8 @@ public class ClearinghouseSignatureVerificationTests {
   }
 
   /**
-   * The JWKS-discovery path {@code TokenService.parseVerified} falls back to when its PEM key is
-   * unreadable: a forged token must be rejected whether the caller supplies the key directly or
-   * asks this method to discover it via the OpenID configuration URL.
+   * A forged token must be rejected whether the caller supplies the key directly or asks this
+   * method to discover it via the OpenID configuration URL's JWKS endpoint.
    */
   @Test
   public void forgedAccessTokenIsRejectedThroughOidcDiscovery() {
