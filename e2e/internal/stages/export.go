@@ -177,6 +177,8 @@ func DownloadViaLocalFegaExportRequest(ctx context.Context, s *state.State) erro
 	if err := check.Equal(dlRes.Status, 200, "proxy download"); err != nil {
 		return err
 	}
+	// The proxy's GET /stream ignores the TSD status, so a missing file comes
+	// back as 200 with an empty body. Keep this check.
 	if err := check.True(len(dlRes.Body) > 0, "downloaded file should not be empty"); err != nil {
 		return err
 	}
