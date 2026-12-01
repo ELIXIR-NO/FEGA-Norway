@@ -1,5 +1,6 @@
 package no.elixir.clearinghouse;
 
+import io.jsonwebtoken.Claims;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.interfaces.RSAPublicKey;
@@ -39,7 +40,7 @@ public class ClearinghouseTests {
     String baseUrl = mockWebServer.url("/").toString();
     HttpUrl jwkEndPoint = mockWebServer.url("/jwk");
     userInfoEndpoint = mockWebServer.url("/userinfo");
-    oidcConfigEndpoint = mockWebServer.url("/config");
+    oidcConfigEndpoint = mockWebServer.url("/.well-known/openid-configuration");
 
     // generate credentials
     credentialsProvider = new CredentialsProvider(baseUrl);
@@ -69,7 +70,7 @@ public class ClearinghouseTests {
             return switch (request.getPath()) {
               case "/userinfo" -> passportResponse;
               case "/jwk" -> jwkResponse;
-              case "/config" -> configResponse;
+              case "/.well-known/openid-configuration" -> configResponse;
               default -> new MockResponse().setResponseCode(404);
             };
           }
@@ -178,6 +179,14 @@ public class ClearinghouseTests {
     RSAPublicKey publicKey = (RSAPublicKey) credentialsProvider.getPublicKey();
     var visaTokens = Clearinghouse.INSTANCE.getVisaTokensWithPublicKey(accessToken, publicKey);
     Assertions.assertEquals(visaToken, visaTokens.iterator().next());
+  }
+
+  @SneakyThrows
+  @Test
+  public void verifyAndGetClaimsViaOidcDiscoveryTest() {
+    Claims claims =
+        Clearinghouse.INSTANCE.verifyAndGetClaimsWithOidcUrl(accessToken, oidcConfigEndpoint.toString());
+    Assertions.assertEquals("test@elixir-europe.org", claims.getSubject());
   }
 
   @Test

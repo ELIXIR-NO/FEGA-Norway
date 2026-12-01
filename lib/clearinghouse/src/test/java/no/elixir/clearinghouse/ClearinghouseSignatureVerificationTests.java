@@ -46,6 +46,7 @@ public class ClearinghouseSignatureVerificationTests {
   private String trustedPemPublicKey;
   private String forgedVisaToken;
   private String forgedAccessToken;
+  private String oidcConfigEndpoint;
 
   @SneakyThrows
   @BeforeEach
@@ -64,17 +65,30 @@ public class ClearinghouseSignatureVerificationTests {
     forgedVisaToken = forgeVisaToken(untrusted, baseUrl);
     forgedAccessToken = forgeAccessToken(untrusted, baseUrl);
 
+    oidcConfigEndpoint = mockWebServer.url("/.well-known/openid-configuration").toString();
+    String jwk = Files.readString(Path.of("src/test/resources/jwk.json")); // trusted key, kid "rsa1"
+    String config =
+        Files.readString(Path.of("src/test/resources/oidcConfig.json"))
+            .replace(
+                "https://login.elixir-czech.org/oidc/jwk", mockWebServer.url("/jwk").toString());
+
     // Only the empty-passport case reaches the network: verification runs before the /userinfo
     // call, so a forged access token never gets that far.
     MockResponse emptyPassport =
         new MockResponse().setResponseCode(200).setBody(PASSPORT_WITHOUT_VISAS);
+    MockResponse jwkResponse = new MockResponse().setResponseCode(200).setBody(jwk);
+    MockResponse configResponse = new MockResponse().setResponseCode(200).setBody(config);
     mockWebServer.setDispatcher(
         new Dispatcher() {
           @NotNull @Override
           public MockResponse dispatch(RecordedRequest request) {
-            return "/userinfo".equals(request.getPath())
-                ? emptyPassport
-                : new MockResponse().setResponseCode(404);
+            assert request.getPath() != null;
+            return switch (request.getPath()) {
+              case "/userinfo" -> emptyPassport;
+              case "/jwk" -> jwkResponse;
+              case "/.well-known/openid-configuration" -> configResponse;
+              default -> new MockResponse().setResponseCode(404);
+            };
           }
         });
   }
@@ -97,6 +111,20 @@ public class ClearinghouseSignatureVerificationTests {
         SignatureException.class,
         () ->
             Clearinghouse.INSTANCE.getVisaTokensWithPublicKey(forgedAccessToken, trustedPublicKey));
+  }
+
+  /**
+   * The JWKS-discovery path {@code TokenService.parseVerified} falls back to when its PEM key is
+   * unreadable: a forged token must be rejected whether the caller supplies the key directly or
+   * asks this method to discover it via the OpenID configuration URL.
+   */
+  @Test
+  public void forgedAccessTokenIsRejectedThroughOidcDiscovery() {
+    Assertions.assertThrows(
+        SignatureException.class,
+        () ->
+            Clearinghouse.INSTANCE.verifyAndGetClaimsWithOidcUrl(
+                forgedAccessToken, oidcConfigEndpoint));
   }
 
   /** The proxy reaches the swallow through this wrapper, which must not absorb the failure. */

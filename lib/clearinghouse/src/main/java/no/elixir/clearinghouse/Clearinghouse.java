@@ -4,7 +4,6 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonSyntaxException;
 import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.SignatureException;
 import java.io.IOException;
@@ -153,17 +152,11 @@ public enum Clearinghouse {
    */
   public Optional<Visa> getVisaWithPublicKey(String visaToken, RSAPublicKey publicKey) {
     try {
-      byte[] encoded = publicKey.getEncoded();
-      X509EncodedKeySpec keySpec = new X509EncodedKeySpec(encoded);
-      KeyFactory keyFactory = KeyFactory.getInstance("RSA");
-      PublicKey pubKey = keyFactory.generatePublic(keySpec);
-
-      Jws<Claims> jws = Jwts.parser().verifyWith(pubKey).build().parseSignedClaims(visaToken);
-      Claims claims = jws.getPayload();
+      Claims claims = verifyAndGetClaimsWithPublicKey(visaToken, publicKey);
       if (claims.containsKey(GA_4_GH_VISA_V_1)) {
         String visaJson = new Gson().toJson(claims.get(GA_4_GH_VISA_V_1));
         Visa visa = new Gson().fromJson(visaJson, Visa.class);
-        visa.setSub(jws.getPayload().getSubject());
+        visa.setSub(claims.getSubject());
         visa.setRawToken(visaToken);
         return Optional.of(visa);
       }
@@ -190,20 +183,12 @@ public enum Clearinghouse {
    * @throws SignatureException if the token signature does not verify against the key.
    */
   public Collection<String> getVisaTokens(String accessToken, String openIDConfigurationURL) {
-    Request request = new Request.Builder().url(openIDConfigurationURL).get().build();
-
     try {
-      ResponseBody body = client.newCall(request).execute().body();
-      assert body != null;
-      String bodyString = body.string();
-      var jwksURL = gson.fromJson(bodyString, JsonObject.class).get(JWKS_URI).getAsString();
-
+      var jwksURL = fetchJwksUri(openIDConfigurationURL);
       var keyId = getHeaderItemValue(accessToken, KID);
       var jwk = JWKProvider.INSTANCE.get(jwksURL, keyId);
 
       return getVisaTokensWithPublicKey(accessToken, (RSAPublicKey) jwk.toKey());
-    } catch (IOException e) {
-      throw new RuntimeException(e);
     } catch (SignatureException e) {
       // Named ahead of the generic catch purely to escape it. Already logged one frame down,
       // so rethrowing bare rather than logging again.
@@ -243,13 +228,8 @@ public enum Clearinghouse {
    */
   public Collection<String> getVisaTokensWithPublicKey(String accessToken, RSAPublicKey publicKey) {
     try {
-      byte[] encoded = publicKey.getEncoded();
-      X509EncodedKeySpec keySpec = new X509EncodedKeySpec(encoded);
-      KeyFactory keyFactory = KeyFactory.getInstance("RSA");
-      PublicKey pubKey = keyFactory.generatePublic(keySpec);
-
-      Jws<Claims> jws = Jwts.parser().verifyWith(pubKey).build().parseSignedClaims(accessToken);
-      String userInfoEndpoint = jws.getPayload().getIssuer() + USERINFO;
+      Claims claims = verifyAndGetClaimsWithPublicKey(accessToken, publicKey);
+      String userInfoEndpoint = claims.getIssuer() + USERINFO;
       Request request =
           new Request.Builder()
               .header(AUTHORIZATION, BEARER + accessToken)
@@ -309,14 +289,72 @@ public enum Clearinghouse {
     }
   }
 
+  /**
+   * Verifies a JWT's signature against the given RSA public key and returns its claims. This is
+   * the one place in this library that actually calls into the JWT parser/verifier; every other
+   * verification path in this class funnels through here.
+   *
+   * @param token JWT to verify (an access token, a visa token, or any other GA4GH JWT).
+   * @param publicKey RSA public key to verify the signature against.
+   * @return verified claims.
+   * @throws SignatureException if the token signature does not verify against the key.
+   */
+  private Claims verifyAndGetClaimsWithPublicKey(String token, RSAPublicKey publicKey) {
+    try {
+      byte[] encoded = publicKey.getEncoded();
+      X509EncodedKeySpec keySpec = new X509EncodedKeySpec(encoded);
+      KeyFactory keyFactory = KeyFactory.getInstance(RSA);
+      PublicKey pubKey = keyFactory.generatePublic(keySpec);
+      return Jwts.parser().verifyWith(pubKey).build().parseSignedClaims(token).getPayload();
+    } catch (GeneralSecurityException e) {
+      throw new IllegalArgumentException("Invalid RSA public key", e);
+    }
+  }
+
+  /**
+   * Verifies a JWT's signature against a PEM-encoded RSA public key and returns its claims.
+   *
+   * @param token JWT to verify.
+   * @param pemPublicKey PEM-encoded RSA public key.
+   * @return verified claims.
+   * @throws GeneralSecurityException if the PEM key cannot be parsed.
+   * @throws SignatureException if the token signature does not verify against the key.
+   */
+  public Claims verifyAndGetClaimsWithPEMPublicKey(String token, String pemPublicKey)
+      throws GeneralSecurityException {
+    return verifyAndGetClaimsWithPublicKey(token, readPEMKey(pemPublicKey));
+  }
+
+  /**
+   * Verifies a JWT's signature using the key discovered via the given OpenID configuration URL
+   * (its JWKS, matched to the token's {@code kid} header) and returns its claims.
+   *
+   * @param token JWT to verify.
+   * @param openIDConfigurationURL ".well-known/openid-configuration" full URL.
+   * @return verified claims.
+   * @throws SignatureException if the token signature does not verify against the key.
+   */
+  public Claims verifyAndGetClaimsWithOidcUrl(String token, String openIDConfigurationURL) {
+    var jwksURL = fetchJwksUri(openIDConfigurationURL);
+    var keyId = getHeaderItemValue(token, KID);
+    var jwk = JWKProvider.INSTANCE.get(jwksURL, keyId);
+    return verifyAndGetClaimsWithPublicKey(token, (RSAPublicKey) jwk.toKey());
+  }
+
+  private String fetchJwksUri(String openIDConfigurationURL) {
+    Request request = new Request.Builder().url(openIDConfigurationURL).get().build();
+    try {
+      ResponseBody body = client.newCall(request).execute().body();
+      assert body != null;
+      return gson.fromJson(body.string(), JsonObject.class).get(JWKS_URI).getAsString();
+    } catch (IOException e) {
+      throw new RuntimeException(e);
+    }
+  }
+
   private RSAPublicKey readPEMKey(String publicKey) throws GeneralSecurityException {
     KeyFactory keyFactory = KeyFactory.getInstance(RSA);
-    publicKey =
-        publicKey
-            .replaceAll(KEY_WRAPPING, "")
-            .replace(System.lineSeparator(), "")
-            .replace(" ", "")
-            .trim();
+    publicKey = publicKey.replaceAll(KEY_WRAPPING, "").replaceAll("\\s", "").trim();
     var decodedKey = Base64.getDecoder().decode(publicKey);
     return (RSAPublicKey) keyFactory.generatePublic(new X509EncodedKeySpec(decodedKey));
   }
