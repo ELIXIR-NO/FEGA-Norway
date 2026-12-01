@@ -66,7 +66,8 @@ public class ClearinghouseSignatureVerificationTests {
     forgedAccessToken = forgeAccessToken(untrusted, baseUrl);
 
     oidcConfigEndpoint = mockWebServer.url("/.well-known/openid-configuration").toString();
-    String jwk = Files.readString(Path.of("src/test/resources/jwk.json")); // trusted key, kid "rsa1"
+    String jwk =
+        Files.readString(Path.of("src/test/resources/jwk.json")); // trusted key, kid "rsa1"
     String config =
         Files.readString(Path.of("src/test/resources/oidcConfig.json"))
             .replace(

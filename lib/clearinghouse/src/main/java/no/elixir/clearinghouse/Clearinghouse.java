@@ -290,8 +290,8 @@ public enum Clearinghouse {
   }
 
   /**
-   * Verifies a JWT's signature against the given RSA public key and returns its claims. This is
-   * the one place in this library that actually calls into the JWT parser/verifier; every other
+   * Verifies a JWT's signature against the given RSA public key and returns its claims. This is the
+   * one place in this library that actually calls into the JWT parser/verifier; every other
    * verification path in this class funnels through here.
    *
    * @param token JWT to verify (an access token, a visa token, or any other GA4GH JWT).
@@ -326,8 +326,8 @@ public enum Clearinghouse {
   }
 
   /**
-   * Verifies a JWT's signature using the key discovered via the given OpenID configuration URL
-   * (its JWKS, matched to the token's {@code kid} header) and returns its claims.
+   * Verifies a JWT's signature using the key discovered via the given OpenID configuration URL (its
+   * JWKS, matched to the token's {@code kid} header) and returns its claims.
    *
    * @param token JWT to verify.
    * @param openIDConfigurationURL ".well-known/openid-configuration" full URL.

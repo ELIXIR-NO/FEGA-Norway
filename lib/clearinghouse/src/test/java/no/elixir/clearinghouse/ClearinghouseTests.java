@@ -193,7 +193,8 @@ public class ClearinghouseTests {
   @SneakyThrows
   @Test
   public void verifyAndGetClaimsWithPEMPublicKeyTest() {
-    Claims claims = Clearinghouse.INSTANCE.verifyAndGetClaimsWithPEMPublicKey(accessToken, publicKey);
+    Claims claims =
+        Clearinghouse.INSTANCE.verifyAndGetClaimsWithPEMPublicKey(accessToken, publicKey);
     Assertions.assertEquals("test@elixir-europe.org", claims.getSubject());
   }
 
