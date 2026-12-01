@@ -166,10 +166,9 @@ func main() {
 			)
 			if err != nil {
 				if _, ok := err.(*files.FolderNotFoundError); ok {
-					log.Fatal(aurora.Red("Outbox Error: No data has been staged in the outbox yet"))
+					fmt.Println(aurora.Blue("Your outbox is empty: no files have been exported to you yet."))
+					return
 				}
-			}
-			if err != nil {
 				log.Fatal(aurora.Red(err))
 			}
 			tw := tabwriter.NewWriter(os.Stdout, 0, 0, 1, ' ', tabwriter.TabIndent)
