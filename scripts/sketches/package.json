@@ -1,0 +1,10 @@
+{
+  "name": "fega-docs-sketches",
+  "private": true,
+  "type": "module",
+  "description": "Renders the hand-drawn bifrost sketches to static SVG. Not part of the site build.",
+  "dependencies": {
+    "linkedom": "0.18.12",
+    "roughjs": "4.6.6"
+  }
+}

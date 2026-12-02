@@ -223,6 +223,17 @@ export default defineConfig({
 					],
 				},
 				{
+					label: 'Deploying with bifrost',
+					items: [
+						{ label: 'How bifrost works', slug: 'bifrost/overview' },
+						{ label: 'Set up the client', slug: 'bifrost/client' },
+						{ label: 'Preview a change', slug: 'bifrost/preview' },
+						{ label: 'Deploy to staging', slug: 'bifrost/staging' },
+						{ label: 'Secrets on the host', slug: 'bifrost/secrets' },
+						{ label: 'When a run fails', slug: 'bifrost/troubleshooting' },
+					],
+				},
+				{
 					label: 'Operations',
 					items: [
 						{ label: 'JAR signing keys', slug: 'operations/signing-keys' },
