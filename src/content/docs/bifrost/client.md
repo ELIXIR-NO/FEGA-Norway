@@ -41,6 +41,14 @@ passphrase-protected or hardware key works. Without an agent copy the file is re
 which works only for a key with no passphrase that group and others cannot read (`chmod 600`
 does it). The client refuses any other.
 
+`--identity` and `--url` are global flags, so they go **before** the command:
+
+```bash
+bifrost --identity ~/.ssh/id_ed25519 status
+```
+
+After the command they are an error for `run` and `up`, and silently ignored by the others.
+
 ## Point it at heimdall
 
 Ask the operator for heimdall's address, then save it once:

@@ -25,7 +25,8 @@ or interceptor image works on egadev before anyone deploys it to stay. You need 
 
    Bump the tag under `images:` in `.deploy/fega-egadev-e2e.yml` on your own checkout, or
    `e2e.image` if what you are testing is a new e2e runner. `bifrost run` sends the file from your
-   disk, so it does not need to be committed or pushed first.
+   disk, so it does not need to be committed or pushed first. Edit it in place: heimdall takes the
+   target from the file name, so a copy called `my-test.yml` is refused as an unknown target.
 
 3. **Export a fresh LS-AAI token**
 

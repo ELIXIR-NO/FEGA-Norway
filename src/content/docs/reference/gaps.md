@@ -42,9 +42,13 @@ records rather than code:
   runner or bifrost checks.
 - **How long staging is away during a preview.** Two to three minutes is what runs have taken,
   not a bound anything enforces.
+- **nginx in front of heimdall.** The architecture sketch draws egadev's reverse proxy as nginx.
+  bifrost only needs some TLS proxy there; which one egadev runs is host setup, not code.
 
-The diagram on [How bifrost works](../../bifrost/overview/) is not one of the ten counted below;
-it was drawn from the same source.
+The hand-drawn sketches on the bifrost pages are not among the ten diagrams counted below. They
+were checked against the same bifrost source as the prose. The deploy file excerpt shows
+`<version>` instead of real tags so it does not go stale at the next bump, and the delivering
+phase shows heimdall's default timeout, which a target can override.
 
 `.deploy/README.md` on `main` still describes an older bifrost that polled the repository and
 deployed on merge, reporting back as commit statuses and pull request comments. All of that was

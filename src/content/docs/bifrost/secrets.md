@@ -31,7 +31,7 @@ Each tree also holds the other files its deploy file mounts, such as the proxy's
 postgres init scripts. The preview tree is a full set of its own, not an overlay on staging's.
 
 The separation is enforced. hermod will not let a preview mount anything under `fega-egadev/`, nor
-staging anything under `fega-egadev-e2e/`, whatever its general allowlist says, and nothing falls
+staging anything under `fega-egadev-e2e/`: it drops the other tree's directory from the paths it allows, and nothing falls
 back from one tree to the other. A preview reads only the preview tree. When a value there is
 wrong, the preview fails, even while staging runs happily on the correct value next door.
 

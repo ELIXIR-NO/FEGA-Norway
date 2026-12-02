@@ -47,6 +47,9 @@ When a page makes a claim, check it against code, in this order of authority:
 4. **`FEGA-Norway/services/localega-tsd-proxy/`**: authentication, upload streaming, export requests.
 5. **`FEGA-Norway/cli/lega-commander/`**: the client. Note it does **not** encrypt or decrypt.
 6. **`FEGA-Norway/.github/workflows/`**: for anything about CI, versioning or releases.
+7. **`bifrost/`** (the private `ELIXIR-NO/bifrost`): `cmd/bifrost`, `cmd/heimdall` and
+   `cmd/hermod` for the `bifrost/` pages and their sketches, with `FEGA-Norway/.deploy/` for the
+   deploy files they describe.
 
 ## Running it
 
@@ -97,10 +100,12 @@ Conventions every page follows:
 - Asides use Starlight's `:::type[Title]` directive.
 - Only `bash`, `mermaid` and `text` code fences appear.
 - **`.mdx` only where a component is used**, which today means `index.mdx`, the `local/e2e/`
-  pages, `local/e2e-distributions.mdx` and `bifrost/preview.mdx`. Imports go below the frontmatter, per page: there is
+  pages, `local/e2e-distributions.mdx`, and `bifrost/` `overview`, `preview`, `staging` and
+  `troubleshooting`. Imports go below the frontmatter, per page: there is
   no global import, so a missing line fails the build on that page alone. The e2e pages need
-  `import { Steps } from '@astrojs/starlight/components';`, and the distributions chooser imports
-  `Tile` and `TileGrid` from `src/components/`. Everything else stays `.md`. Renaming between the
+  `import { Steps } from '@astrojs/starlight/components';`, the distributions chooser imports
+  `Tile` and `TileGrid` from `src/components/`, and a page with a sketch imports `Sketch` (see
+  Diagrams). Everything else stays `.md`. Renaming between the
   two does not change the slug or URL.
 - **The distribution tiles are `<Tile>` inside `<TileGrid>`**, not hand-written markup. Their CSS
   stays in `theme.css` under `.fega-card` / `.fega-tile`, shared with the landing page, which is
@@ -128,6 +133,25 @@ embed an external image: the wiki did that, and the URLs are outside the project
 
 After changing any diagram, **verify it renders**. A Mermaid syntax error produces an error box
 on the page, not a build failure, so `npm run build` will pass with a broken diagram.
+
+### Hand-drawn sketches
+
+The one exception to Mermaid is the **hand-drawn sketches** on the `bifrost/` pages. They are
+static SVGs in `src/assets/sketches/`, **generated** by `scripts/sketches/render.mjs` with
+rough.js; never edit an `.svg` by hand. Change the drawing in the script and rerun it:
+
+```sh
+npm ci --prefix scripts/sketches && node scripts/sketches/render.mjs
+```
+
+Its dependencies are locked in `scripts/sketches/package.json` and its `package-lock.json`, not
+the site's, and its `node_modules` is ignored. Each sketch has a fixed seed, so a rerun writes the
+same bytes; adding or removing an element changes the wobble of everything drawn after it, so
+commit the regenerated SVGs together with the script change. Pages show
+them with `<Sketch name label caption />` from `src/components/Sketch.astro`, which inlines the
+SVG (an `<img>` would lose the page's font), puts it on a paper card that reads in both themes,
+and loads Kalam, the sketches' font, on those pages only. The facts a sketch states follow the
+same accuracy rules as prose.
 
 ## Accuracy rules
 
@@ -197,7 +221,8 @@ indicator visibly slides in from the wrong segment on every page load.
 
 ## Styling
 
-Fonts are self-hosted through `@fontsource-variable`, **never a CDN**. This site documents a
+Fonts are self-hosted through `@fontsource-variable` (and `@fontsource/kalam` for the sketches,
+which has no variable build), **never a CDN**. This site documents a
 sensitive-data platform and may be read from inside TSD or offline, so it must not depend on a
 third-party request, and must not make readers' browsers call out to Google. A CDN swap looks
 identical locally and breaks silently there. Verify after any font change:

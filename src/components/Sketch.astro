@@ -1,0 +1,78 @@
+---
+// The drawings' text is plain ASCII, so the latin subset is all they load. Imported
+// here rather than in theme.css so only pages that show a sketch carry the font.
+import '@fontsource/kalam/latin-400.css';
+import '@fontsource/kalam/latin-700.css';
+
+interface Props {
+	/** Basename of an SVG in src/assets/sketches/, written by scripts/sketches/render.mjs. */
+	name: string;
+	/** What the drawing shows, for readers who cannot see it. */
+	label: string;
+	caption: string;
+}
+
+const sketches = import.meta.glob<string>('../assets/sketches/*.svg', {
+	query: '?raw',
+	import: 'default',
+	eager: true,
+});
+
+const { name, label, caption } = Astro.props;
+const raw = sketches[`../assets/sketches/${name}.svg`];
+if (!raw) throw new Error(`No sketch named "${name}". Run scripts/sketches/render.mjs.`);
+
+const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+// Inline, not <img>: an <img> SVG cannot see the page's fonts, and the text would
+// fall back to whatever the reader's system has.
+const svg = raw.replace('<svg ', `<svg role="img" aria-label="${attr(label)}" `);
+// Bounds in drawing units, so every sketch keeps its smallest labels (20 units)
+// at 12px or more and a narrow drawing is not blown up to fill the column.
+const natural = Number(raw.match(/^<svg[^>]*\swidth="(\d+)"/)?.[1] ?? 1200);
+const bounds = `--sketch-min: ${Math.round(natural * 0.6)}px; --sketch-max: ${Math.round(natural * 0.8)}px`;
+---
+
+<figure class="fega-sketch" style={bounds}>
+	<div class="fega-sketch-paper" tabindex="0" role="group" aria-label={caption} data-pagefind-ignore>
+		<Fragment set:html={svg} />
+	</div>
+	<figcaption>{caption}</figcaption>
+</figure>
+
+<style>
+	.fega-sketch {
+		margin-block: 1.5rem;
+	}
+	/* Paper, not the page background: the ink is dark, and the card is what keeps
+	   it legible in the dark theme too. */
+	.fega-sketch-paper {
+		background: #fffdf7;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.5rem;
+		padding: 0.75rem;
+		overflow-x: auto;
+	}
+	/* Below the minimum the labels stop being readable, so a phone scrolls the card
+	   sideways instead of the drawing shrinking further. The page itself never
+	   scrolls sideways. */
+	.fega-sketch-paper :global(svg) {
+		display: block;
+		width: 100%;
+		height: auto;
+		min-width: var(--sketch-min);
+		max-width: var(--sketch-max);
+		margin-inline: auto;
+		font-family: 'Kalam', cursive;
+	}
+	/* JetBrains Mono would draw the "-<" in "-<version>" as an arrow. */
+	.fega-sketch-paper :global(text) {
+		white-space: pre;
+		font-variant-ligatures: none;
+	}
+	.fega-sketch figcaption {
+		margin-top: 0.5rem;
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-3);
+		text-align: center;
+	}
+</style>

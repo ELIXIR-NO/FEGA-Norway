@@ -3,10 +3,22 @@ title: When a run fails
 description: The bifrost and e2e errors seen on egadev so far, what each one means and where to look first.
 ---
 
+import Sketch from '../../../components/Sketch.astro';
+
 Start with the last two lines of the run. `the target was put back` means staging is running again
 and you can take your time; no note about the target at all means the run was refused before
 staging came down. The line under `FAILED` is the reason hermod or heimdall gave, and
 `bifrost logs <id>` has the rest, including everything the e2e runner printed.
+
+The phase in `FAILED at <phase>` says how far the run got. `validating` and `resolving` are
+heimdall's own checks, and a run that fails there never reached the host; `delivering` covers
+everything from handing the deploy to hermod until hermod answers.
+
+<Sketch
+  name="heimdall-states"
+  caption="What heimdall checks on every request, and the phases a deployment passes through."
+  label="heimdall checks every request in order: key listed, under two minutes old, signature valid, nonce unused, role allows it. A no before the role gets a 401 and nothing more is said; a role too low gets a 403. A deployment waits in queued while its target is busy, then goes accepted, validating the file, resolving each tag to a digest, delivering to hermod with a timeout of 65 minutes by default, and ends in success or failed. The ledger is SQLite, one row per run with the file, actor, status and log. One run at a time per target, and a staging failure on the host stops the queue. Every image is pinned to a sha256 digest from an allowed registry only. The id is deploy-target-label-attempt."
+/>
 
 ## `parsing upload response: invalid character 'I'`
 
@@ -15,7 +27,7 @@ parsing upload response: invalid character 'I' looking for beginning of value
 ```
 
 The e2e runner failed its first stage, the upload through the proxy, because the proxy answered
-with a `500` and plain text where the runner expected JSON. The text was `Invalid JWT token`, and
+with plain text where the runner expected JSON. The text was `Invalid JWT token`, and
 the `I` is its first letter.
 
 Despite the wording, the token you sent is rarely the problem. Before an upload, the proxy
@@ -38,8 +50,8 @@ e2e token E2E_TESTS_LSAAI_TOKEN expired at <time>; the run needs it to live for 
 
 hermod checks the LS-AAI token before it takes staging down, so this run never touched the host.
 `expires at` rather than `expired at` means the token is still valid but would lapse before the
-run could finish: the duration covers starting the stack, the health grade and the e2e timeout. Get a fresh one and pass it with `--env`, as in
-[Preview a change](../preview/). Without `--env`, the run uses the copy stored on the host, which
+run could finish: the duration covers starting the stack, the health grade and the e2e timeout.
+Get a fresh one and pass it with `--env`, as in [Preview a change](../preview/). Without `--env`, the run uses the copy stored on the host, which
 is the one that has expired.
 
 Related refusals from the same check say the token `is not a JWT` (a paste that picked up extra
@@ -58,7 +70,8 @@ again. [Deploy to staging](../staging/#when-it-fails) has more. Previews are not
 
 ## `THE TARGET WAS NOT PUT BACK and needs a person`
 
-The restore after a failure did not bring staging back up, so egadev is down. Tell the operator
+Something between taking the stack down and putting staging back failed, so staging may be down
+or only half up. Tell the operator
 straight away and do not start another run on top of it. The queue is stopped, so a further `up`
 is refused until someone has looked.
 

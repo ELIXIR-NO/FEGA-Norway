@@ -3,33 +3,39 @@ title: How bifrost works
 description: The deployment system that puts FEGA-Norway's released images on egadev, its three parts, and the two kinds of deploy it runs.
 ---
 
+import Sketch from '../../../components/Sketch.astro';
+
 bifrost is how FEGA-Norway's released images get onto the egadev staging host. It lives in its
 own repository, `ELIXIR-NO/bifrost`, which is **private**: links to it from this site only work
 for people the organisation has given access. These pages describe what a FEGA developer needs
 from it, which is mostly the command-line client and the deploy files in this repository.
 
+<Sketch
+  name="four-things"
+  caption="Four things to remember."
+  label="Four things to remember. Only a signed request deploys: no token, no password, no dashboard. A merge deploys nothing: after it, someone runs bifrost up. A preview always puts the stack back: bifrost run takes the target for a few minutes. Secrets stay on the host: the deploy file never carries them."
+/>
+
 ## The three parts
 
-**heimdall** is the coordinator. It takes a deploy file, checks it, resolves every image to a
-`sha256` digest, queues the deployment for its target and records what happened. **hermod** is the
+<Sketch
+  name="three-parts"
+  caption="The client signs, heimdall checks and queues, hermod deploys."
+  label="Three parts. bifrost, the client on your laptop, signs requests with your SSH key. heimdall, the gate on the host, verifies, queues and pins images. hermod, the hands on the host, deploys, checks health and rolls back. A deploy file such as .deploy/fega-egadev.yml says what a target should run."
+/>
+
+**heimdall** is the coordinator. It takes a deploy file, checks it, queues the deployment for its
+target, resolves every image to a `sha256` digest and records what happened. **hermod** is the
 agent on the host itself: it renders the compose file, refuses anything outside its policy, brings
 the stack up with Podman, grades its health and, when the new stack does not come up healthy, puts
 the previous one back. The third part is `bifrost`, the client you run on your own machine, and it
 is the only thing that ever starts a deployment.
 
-```mermaid
-flowchart TB
-    DEV(["Your machine<br/><i>bifrost run / bifrost up</i>"])
-    HEIMDALL["heimdall<br/><i>checks the file, pins digests, queues</i>"]
-    HERMOD["hermod on the egadev host<br/><i>renders, deploys, grades health</i>"]
-    STACK[("The fega-egadev stack<br/><i>proxy, interceptor, postgres</i>")]
-    ENV[("Env files on the host<br/><i>the secrets</i>")]
-
-    DEV -->|"signed request carrying the deploy file"| HEIMDALL
-    HEIMDALL -->|"pinned deploy"| HERMOD
-    HERMOD --> STACK
-    ENV -.->|"read when containers start"| STACK
-```
+<Sketch
+  name="architecture"
+  caption="How a deploy reaches egadev: the signed path in blue, everything else in grey."
+  label="Architecture. You check out the repository's .deploy files with git and send a signed request from your laptop. On the egadev VM it passes nginx to heimdall, which verifies, queues and pins images against GHCR and keeps a ledger. heimdall sends the deploy to hermod, which checks it, deploys it through Podman and rolls back on failure, then returns the result. Podman pulls the images from GHCR. The secrets stay on the host. heimdall sends the log back to you."
+/>
 
 Every request the client sends is signed with your SSH key, and heimdall only accepts keys its
 operator has listed. There is no token to share and no web dashboard; reading the state of a
@@ -43,6 +49,12 @@ A target's desired state is a file in this repository's `.deploy/` directory. eg
 | --- | --- | --- |
 | `.deploy/fega-egadev.yml` | `bifrost up` | The staging stack. It replaces what runs and stays. |
 | `.deploy/fega-egadev-e2e.yml` | `bifrost run` | A preview. It declares `ephemeral: true`, runs the e2e image against itself and then always puts staging back. |
+
+<Sketch
+  name="deploy-file"
+  caption="The deploy files in .deploy/, an excerpt of one, and the path a change takes to egadev."
+  label="The .deploy directory holds fega-egadev.yml, the stack that stays, sent with bifrost up, and fega-egadev-e2e.yml, a preview with tests, sent with bifrost run. An excerpt shows an images map naming PROXY and INTERCEPTOR and a compose block whose proxy service uses image ${PROXY} and an env_file under ${STACK_PATH}. Images are named, then every tag becomes a digest. The compose block uses ${NAME} only, never an inline image. Secrets are not in the file: env_file points at the host. A change goes: change a tag, pull request, merge, bifrost up. A merge deploys nothing by itself: the last step is a person."
+/>
 
 Each file has an `images` map and an inline `compose` file. A service names its image only as a
 `${VAR}` from that map, never as a literal, which is what lets heimdall check the registry and pin

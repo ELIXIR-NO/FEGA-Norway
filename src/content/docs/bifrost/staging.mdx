@@ -3,6 +3,8 @@ title: Deploy to staging
 description: Putting a merged change to .deploy/fega-egadev.yml on egadev with bifrost up, and keeping the host in line with main.
 ---
 
+import Sketch from '../../../components/Sketch.astro';
+
 Staging changes in two steps, and the second one is easy to forget. A pull request changes
 `.deploy/fega-egadev.yml` on `main`, usually one tag under `images:`. Then, after the merge,
 someone with a `deploy` key runs `bifrost up` from an up-to-date checkout of `main`. The merge on
@@ -20,17 +22,31 @@ exactly and make the deployment id say which state of `main` went out. (`git rev
 can print more than seven when seven are ambiguous, and the client refuses the longer label.) The run ends with `DEPLOYED in N s` and exit
 code `0`, or `FAILED at <phase>` with the reason underneath and exit code `1`.
 
+<Sketch
+  name="deploy-steps"
+  caption="One bifrost up, step by step."
+  label="One deploy, step by step. You sign. heimdall verifies, queues and pins the images. hermod checks the policy, runs compose up and grades health. Healthy: done. Not healthy: the previous stack comes back, and the queue stops until bifrost unblock."
+/>
+
 The images have to exist before you deploy. heimdall resolves every tag to a digest at the
 registry first, and a tag the release job has not pushed yet fails the deploy there, before
 anything reaches the host.
 
 ## When it fails
 
-hermod brings the previous stack back, so staging keeps running what it ran before. The failure
-also **stops the queue** for `fega-egadev`: the next `bifrost up` is refused with
+hermod brings the previous stack back, so staging keeps running what it ran before.
+
+<Sketch
+  name="hermod-pipeline"
+  caption="What hermod does with a deploy, and what it does when the new stack is not healthy."
+  label="hermod's steps: pull images, render compose, check policy, stop current, compose up, grade health. Healthy: the new stack becomes current and the old one is kept as previous. Not healthy: the new stack is taken down and the old one is started again. One deploy at a time, and a second request gets 409. The policy reads the rendered file, what podman will run, not the template. Binds and env files must sit under allowed paths, and symlinks are followed before judging. A preview runs e2e, then always restores, and never becomes current."
+/>
+
+The failure also **stops the queue** for `fega-egadev`: the next `bifrost up` is refused, and the
+client exits `2` with
 
 ```text
-queue stopped for target fega-egadev due to previous failure <id>. Unblock it once the cause is fixed: bifrost unblock fega-egadev
+bifrost: heimdall answered 422: queue stopped for target fega-egadev due to previous failure <id>. Unblock it once the cause is fixed: bifrost unblock fega-egadev
 ```
 
 Read `bifrost logs <id>`, fix the cause in a new pull request, and only then run
