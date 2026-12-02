@@ -1,0 +1,161 @@
+---
+title: Preview a change
+description: Run the e2e suite against a candidate egadev stack with bifrost run, then read what came back.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+A preview deploys `.deploy/fega-egadev-e2e.yml` in place of staging, runs the Go e2e runner once
+against it, and puts staging back whatever the result. It is how you find out whether a new proxy
+or interceptor image works on egadev before anyone deploys it to stay. You need a key with the
+`deploy` role ([Set up the client](../client/)) and a fresh LS-AAI token.
+
+<Steps>
+
+1. **Check that nothing else is running**
+
+   ```bash
+   bifrost status
+   ```
+
+   A preview takes staging away for its whole run. If the `RUNNING` column shows a deployment,
+   yours would queue behind it, so wait for it or talk to whoever started it.
+
+2. **Edit the preview file, if you are testing an image**
+
+   Bump the tag under `images:` in `.deploy/fega-egadev-e2e.yml` on your own checkout, or
+   `e2e.image` if what you are testing is a new e2e runner. `bifrost run` sends the file from your
+   disk, so it does not need to be committed or pushed first.
+
+3. **Export a fresh LS-AAI token**
+
+   Log in with LS Login on egadev's token page (`/token.html`) and copy the access token. Then
+   read it into your shell without echoing it or saving it in your history:
+
+   ```bash
+   read -rs E2E_TESTS_LSAAI_TOKEN && export E2E_TESTS_LSAAI_TOKEN
+   ```
+
+4. **Run it**
+
+   ```bash
+   bifrost run .deploy/fega-egadev-e2e.yml --label mytest --env E2E_TESTS_LSAAI_TOKEN
+   ```
+
+   `--env` takes the variable's **name**. The client reads the value from your environment and
+   refuses `NAME=VALUE`, so the token never sits on a command line.
+
+5. **Read the last line**
+
+   ```text
+   PASSED in 160 s, the target was put back
+   ```
+
+   or
+
+   ```text
+   FAILED at delivering in 107 s, the target was put back
+   e2e exited 1
+   ```
+
+   A run refused before staging came down, by the token check for instance, ends
+   `FAILED at delivering in N s` with no note about the target at all, because staging was never
+   touched. The log above the last line holds the runner's own output, stage by stage. The exit
+   code is `0` for a pass and `1` for a failure, and also `1` for a pass whose restore failed.
+
+</Steps>
+
+:::caution[Ship it in both files]
+The preview file records what was tested and `.deploy/fega-egadev.yml` records what staging runs.
+When a preview passes and you want the image on staging, bump the same tag in **both** files in
+one pull request, then [deploy it](../staging/) after the merge.
+:::
+
+<details>
+<summary>what does the preview run against?</summary>
+
+The same proxy, interceptor and postgres images staging uses, plus two helpers.
+
+- **postgres starts empty.** The preview's postgres has no data volume, so nothing from staging's
+  database is read or changed.
+- **A mock Central EGA broker** (`cegamq`) sits on the preview's own network, and the interceptor
+  is pointed at it. Nothing a preview publishes reaches Central EGA.
+- **`nginx-pass`** holds the alias `egadev.uio.no` and forwards port 443 to the host's nginx, so
+  the runner reaches the proxy the way an outside client would. The file marks it temporary: it
+  goes once the proxy presents a current certificate itself.
+
+TSD is **not** mocked. Uploads go through the preview's proxy into the real TSD project, using
+the TSD credentials in the preview's own env files. That is why a stale secret in the preview
+tree breaks a preview while staging keeps working; see
+[Secrets on the host](../secrets/).
+
+</details>
+
+<details>
+<summary>what gets checked before staging comes down?</summary>
+
+heimdall checks the file and pins every image, and hermod pulls all of them before it touches the
+running stack. hermod also looks at the token first: the variable named in the file's
+`e2e.token` block (`E2E_TESTS_LSAAI_TOKEN`) has to be there, has to be shaped like a JWT, and has
+to outlive the whole run: five minutes allowed for starting the stack, then the health grade, then
+the e2e timeout, which the file sets to `15m`. So a token with less than twenty minutes left is
+refused before the health grade is even counted. A token that fails any of that refuses the run
+with staging untouched. This is an early check, not authentication; the services under test do
+that.
+
+</details>
+
+<details>
+<summary>what if I leave out --env?</summary>
+
+Then the run uses the token stored on the host in the preview tree's `e2e/.env`. That copy is
+renewed by hand and is often expired, in which case the run is refused at the check above. Sending
+your own is the dependable path. It also means the suite's calls through the proxy run as
+**you**: the upload and the inbox and outbox requests carry your token.
+
+What `--env` sends is held in memory only. heimdall keeps the variable's name in its record and
+not the value, hermod hands it to the runner through the environment, and the run log has the
+value overwritten wherever it appears. Only the variable the `e2e.token` block names is accepted.
+If heimdall restarts before hermod has received it, the run fails rather than quietly falling back
+to the host's copy.
+
+</details>
+
+<details>
+<summary>what can a label be?</summary>
+
+At most seven characters: letters, digits, dots, dashes and underscores, starting with a letter
+or digit. It becomes part of the deployment id, `deploy-fega-egadev-<label>-<attempt>`, and the
+attempt number counts up when you reuse a label. Leave it out and the client uses the current time
+as `HHMMSS`.
+
+</details>
+
+<details>
+<summary>I closed my terminal halfway. Did that stop it?</summary>
+
+No. The deployment runs on heimdall and hermod, and the client only watches it. `Ctrl-C` prints
+the id before the client exits (with code `2`); a closed terminal prints nothing, so find the id
+with `bifrost list` and pick the run up again:
+
+```bash
+bifrost list --target fega-egadev --limit 5
+bifrost logs -f deploy-fega-egadev-mytest-1
+bifrost show deploy-fega-egadev-mytest-1
+```
+
+</details>
+
+<details>
+<summary>where do I look when it fails?</summary>
+
+`bifrost logs <id>` has the whole run: image pulls, the compose policy, the health grade, then
+everything the e2e runner printed. The runner names the stage that failed. Most failures seen so
+far are covered in [When a run fails](../troubleshooting/).
+
+The line that matters most is the last one. `the target was put back` means staging is running
+again and nothing needs doing on the host. No note about the target means the run was refused
+before staging came down. `THE TARGET WAS NOT PUT BACK and needs a person` means the restore itself
+failed: tell the operator straight away, because staging is down until someone looks.
+
+</details>

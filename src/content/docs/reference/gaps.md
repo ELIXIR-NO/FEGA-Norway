@@ -14,7 +14,8 @@ as empty sections:
 
 - **Branch naming.** How to name new branches.
 - **Secrets.** Where the keys live and how to rotate them, beyond the
-  [GPG signing key](../../operations/signing-keys/) which is documented.
+  [GPG signing key](../../operations/signing-keys/) and the
+  [egadev host's env files](../../bifrost/secrets/), which are documented.
 - **Support.** The wiki's Support section was empty. There is no documented support contact
   other than `fega-norway-support@elixir.no`, which appears only in the signing-key context.
 
@@ -23,6 +24,37 @@ as empty sections:
 The GDI distribution tests nothing. The binary `e2e-gdi` prints `the GDI pipeline is not
 implemented` and exits 1, so a GDI run announces that it is empty instead of reporting a pass; see
 [the e2e distributions page](../../local/e2e-distributions/).
+
+## bifrost
+
+The bifrost pages were checked against the client, heimdall and hermod source in the private
+`ELIXIR-NO/bifrost` repository and against the two deploy files on `main`. Readers without access
+to that repository cannot repeat the check. Three things on those pages rest on operational
+records rather than code:
+
+- **The December 2026 incident** on [Secrets on the host](../../bifrost/secrets/): the rotated
+  `TSD_ACCESS_KEY` and the roughly one day of failed previews come from the team's own record of
+  that day. The record dates the failures, from 1 December at the latest to 2 December, but not
+  the rotation itself, which is why the page does not give it a date.
+- **The LS-AAI token page.** That egadev serves `token.html` from
+  [FEGA-Norway-webpages](https://github.com/ELIXIR-NO/FEGA-Norway-webpages) and that it hands out
+  the access token the runner accepts is how the team gets tokens today, not something the
+  runner or bifrost checks.
+- **How long staging is away during a preview.** Two to three minutes is what runs have taken,
+  not a bound anything enforces.
+
+The diagram on [How bifrost works](../../bifrost/overview/) is not one of the ten counted below;
+it was drawn from the same source.
+
+`.deploy/README.md` on `main` still describes an older bifrost that polled the repository and
+deployed on merge, reporting back as commit statuses and pull request comments. All of that was
+removed from bifrost; the pages here describe the current client-driven behaviour, and the
+README is due an update in the main repository. The header comment of
+`.deploy/fega-egadev-e2e.yml` has the same problem: it still says bifrost runs the file for a
+pull request that changes it.
+
+Whether a preview's test uploads are ever removed from the TSD project is not established from
+the runner or bifrost source, so [Preview a change](../../bifrost/preview/) says nothing about it.
 
 ## Verification status of the diagrams
 

@@ -81,7 +81,8 @@ Pages are Markdown in `src/content/docs/<section>/`, with `title` and `descripti
 > deliberately, so ordering stays editorial rather than alphabetical. Creating the file alone will
 > not make it appear in navigation. Add the `slug` entry too.
 
-Sections: `start/`, `architecture/`, `local/`, `contributing/`, `operations/`, `reference/`.
+Sections: `start/`, `architecture/`, `local/`, `contributing/`, `bifrost/`, `operations/`,
+`reference/`.
 `local/e2e/` is the one nested subsection: one page per e2e distribution, chosen from the tiles
 on `local/e2e-distributions/`.
 
@@ -96,7 +97,7 @@ Conventions every page follows:
 - Asides use Starlight's `:::type[Title]` directive.
 - Only `bash`, `mermaid` and `text` code fences appear.
 - **`.mdx` only where a component is used**, which today means `index.mdx`, the `local/e2e/`
-  pages and `local/e2e-distributions.mdx`. Imports go below the frontmatter, per page: there is
+  pages, `local/e2e-distributions.mdx` and `bifrost/preview.mdx`. Imports go below the frontmatter, per page: there is
   no global import, so a missing line fails the build on that page alone. The e2e pages need
   `import { Steps } from '@astrojs/starlight/components';`, and the distributions chooser imports
   `Tile` and `TileGrid` from `src/components/`. Everything else stays `.md`. Renaming between the
