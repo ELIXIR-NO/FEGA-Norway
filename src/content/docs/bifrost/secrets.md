@@ -59,17 +59,21 @@ Changing a file on the host is the operator's job, or the job of whoever has hos
 are the one who learns that a secret changed (TSD issued a new key, say), tell them, and ask for
 **both** trees to be checked. For whoever does the edit, this is the order that keeps staging safe:
 
-1. Find every env file that carries the variable. For the proxy and the TSD credentials that is
+1. Tell everyone with a `deploy` key that egadev is paused: no `run` and no `up` until you say
+   it is free again. bifrost has no way to freeze a target, and a stopped queue still admits
+   previews, so this has to be agreed between people. It matters because staging's containers
+   are recreated by the next preview anyone runs, not only by `bifrost up`, so a half-finished
+   edit can go live from someone else's run.
+2. Wait until `bifrost status` shows nothing running or queued for `fega-egadev`. A status check
+   on its own is only a snapshot; it is the pause from step 1 that keeps it that way.
+3. Find every env file that carries the variable. For the proxy and the TSD credentials that is
    `proxy/.env` in **both** `fega-egadev/` and `fega-egadev-e2e/`.
-2. Change the one line in each file. Do not replace a whole file with the other tree's copy.
-   Check `bifrost status` before you start: staging's containers are recreated by the next
-   preview anyone runs, not only by `bifrost up`, so a half-finished staging edit can go live
-   from someone else's run.
-3. Finish the host-side follow-up the operator's runbook lists for edited stack files.
-4. Run a preview ([Preview a change](../preview/)) first. It proves the preview tree took the
-   change, and its restore recreates staging's containers, which then read the new value too.
-5. If staging still runs containers from before the edit, `bifrost up .deploy/fega-egadev.yml`
-   from `main` recreates them.
+4. Change the one line in each file. Do not replace a whole file with the other tree's copy.
+5. Finish the host-side follow-up the operator's runbook lists for edited stack files.
+6. Run a preview ([Preview a change](../preview/)). It proves the preview tree took the change,
+   and its restore recreates staging's containers, which then read the new value too.
+7. If staging still runs containers from before the edit, `bifrost up .deploy/fega-egadev.yml`
+   from `main` recreates them. Then tell everyone egadev is free again.
 
 The LS-AAI token in `fega-egadev-e2e/e2e/.env` is the exception to all of this. It expires
 quickly and is easier to send with the run itself through `--env`, which leaves the file alone.
