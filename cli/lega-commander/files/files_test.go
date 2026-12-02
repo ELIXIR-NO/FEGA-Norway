@@ -1,12 +1,13 @@
 package files
 
 import (
-	"github.com/ELIXIR-NO/FEGA-Norway/cli/lega-commander/requests"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/ELIXIR-NO/FEGA-Norway/cli/lega-commander/requests"
 )
 
 type mockClient struct {
@@ -82,12 +83,30 @@ func TestListFilesOutbox(t *testing.T) {
 	_ = os.Setenv("CENTRAL_EGA_PASSWORD", "pass")
 	_ = os.Setenv("LOCAL_EGA_INSTANCE_URL", "http://localhost/")
 	_ = os.Setenv("ELIXIR_AAI_TOKEN", "token")
-	var client requests.Client = mockClient{}
-	fileManager, err := NewFileManager(&client)
+	client := &paginationMockClient{}
+	var requestClient requests.Client = client
+	fileManager, err := NewFileManager(&requestClient)
 	if err != nil {
 		t.Error(err)
 	}
-	fileList, err := fileManager.ListFiles(false, 1, 50000, false)
+	fileList, err := fileManager.ListFiles(false, 1, 100, true)
+
+	if client.calls != 1 {
+		t.Fatalf("request count: %d, expected 1", client.calls)
+	}
+
+	if client.params["inbox"] != "false" {
+		t.Errorf("inbox: %q, expected false", client.params["inbox"])
+	}
+
+	if client.params["page"] != "1" {
+		t.Errorf("page: %q, expected 1", client.params["page"])
+	}
+
+	if client.params["per_page"] != "100" {
+		t.Errorf("per_page: %q, expected 100", client.params["per_page"])
+	}
+
 	if err != nil {
 		t.Error(err)
 	}
@@ -97,6 +116,41 @@ func TestListFilesOutbox(t *testing.T) {
 	file := (*fileList)[0]
 	if file.FileName != "test2.enc" || file.Size != 100 || file.ModifiedDate != "2010" {
 		t.Errorf("File: %+v (expected: test2.enc, 100, 2010)", file)
+	}
+}
+func TestListFilesOutboxFetchAllPages(t *testing.T) {
+	_ = os.Setenv("CENTRAL_EGA_USERNAME", "user")
+	_ = os.Setenv("CENTRAL_EGA_PASSWORD", "pass")
+	_ = os.Setenv("LOCAL_EGA_INSTANCE_URL", "http://localhost/")
+	_ = os.Setenv("ELIXIR_AAI_TOKEN", "token")
+
+	client := &multiPageMockClient{}
+	var requestClient requests.Client = client
+
+	fileManager, err := NewFileManager(&requestClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fileList, err := fileManager.ListFiles(false, 0, 2, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if fileList == nil {
+		t.Fatal("file list is nil")
+	}
+
+	if len(*fileList) != 3 {
+		t.Fatalf("file count: %d, expected 3", len(*fileList))
+	}
+
+	if len(client.pages) != 2 {
+		t.Fatalf("request count: %d, expected 2", len(client.pages))
+	}
+
+	if client.pages[0] != "0" || client.pages[1] != "1" {
+		t.Errorf("requested pages: %v, expected [0 1]", client.pages)
 	}
 }
 
@@ -130,4 +184,110 @@ func TestDeleteInboxFile500(t *testing.T) {
 	if err == nil {
 		t.Error(err)
 	}
+}
+func TestListFilesOutboxServiceUnavailable(t *testing.T) {
+	t.Setenv("CENTRAL_EGA_USERNAME", "user")
+	t.Setenv("CENTRAL_EGA_PASSWORD", "pass")
+	t.Setenv("LOCAL_EGA_INSTANCE_URL", "http://localhost/")
+	t.Setenv("ELIXIR_AAI_TOKEN", "token")
+
+	var client requests.Client = serviceUnavailableMockClient{}
+
+	fileManager, err := NewFileManager(&client)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fileList, err := fileManager.ListFiles(false, 0, 100, false)
+
+	if err == nil {
+		t.Fatal("expected an error for HTTP 503")
+	}
+
+	if fileList != nil {
+		t.Errorf("file list: %v, expected nil", *fileList)
+	}
+
+	expected := "outbox listing failed: the TSD File API is unavailable or timed out; try again with a smaller --per-page value"
+
+	if err.Error() != expected {
+		t.Errorf("error: %q, expected %q", err.Error(), expected)
+	}
+}
+
+type paginationMockClient struct {
+	params map[string]string
+	calls  int
+}
+
+func (c *paginationMockClient) DoRequest(
+	method, url string,
+	_ io.Reader,
+	_, params map[string]string,
+	_, _ string,
+) (*http.Response, error) {
+	c.calls++
+	c.params = params
+
+	body := io.NopCloser(strings.NewReader(
+		`{"files":[{"fileName":"test2.enc","size":100,"modifiedDate":"2010"}]}`,
+	))
+
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       body,
+	}, nil
+}
+
+type multiPageMockClient struct {
+	pages []string
+}
+
+func (c *multiPageMockClient) DoRequest(
+	method, url string,
+	_ io.Reader,
+	_, params map[string]string,
+	_, _ string,
+) (*http.Response, error) {
+	c.pages = append(c.pages, params["page"])
+
+	var responseBody string
+
+	switch params["page"] {
+	case "0":
+		responseBody = `{
+			"files": [
+				{"fileName":"first.enc","size":100,"modifiedDate":"2010"},
+				{"fileName":"second.enc","size":200,"modifiedDate":"2011"}
+			]
+		}`
+	case "1":
+		responseBody = `{
+			"files": [
+				{"fileName":"third.enc","size":300,"modifiedDate":"2012"}
+			]
+		}`
+	default:
+		responseBody = `{"files":[]}`
+	}
+
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(responseBody)),
+	}, nil
+}
+
+type serviceUnavailableMockClient struct{}
+
+func (serviceUnavailableMockClient) DoRequest(
+	_, _ string,
+	_ io.Reader,
+	_, _ map[string]string,
+	_, _ string,
+) (*http.Response, error) {
+	return &http.Response{
+		Status:     "503 Service Unavailable",
+		StatusCode: http.StatusServiceUnavailable,
+		Body:       io.NopCloser(strings.NewReader("")),
+	}, nil
 }

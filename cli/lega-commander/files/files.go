@@ -3,6 +3,7 @@ package files
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -95,8 +96,28 @@ func (fm defaultFileManager) ListFiles(
 			}
 			return nil, errors.New("authentication error")
 		}
+		if resp.StatusCode == http.StatusServiceUnavailable {
+			_ = resp.Body.Close()
+
+			folder := "inbox"
+			if !inbox {
+				folder = "outbox"
+			}
+
+			return nil, fmt.Errorf(
+				"%s listing failed: the TSD File API is unavailable or timed out; "+
+					"try again with a smaller --per-page value",
+				folder,
+			)
+		}
+
 		if resp.StatusCode != http.StatusOK {
-			return nil, errors.New(resp.Status)
+			_ = resp.Body.Close()
+			return nil, fmt.Errorf(
+				"%s listing failed: %s",
+				map[bool]string{true: "inbox", false: "outbox"}[inbox],
+				resp.Status,
+			)
 		}
 
 		body, _ := io.ReadAll(resp.Body)
