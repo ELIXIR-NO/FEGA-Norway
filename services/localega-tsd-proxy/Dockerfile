@@ -1,4 +1,4 @@
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM eclipse-temurin:25-jdk-alpine AS builder
 WORKDIR /app
 
 # Layer 1: build infrastructure (rarely changes)
@@ -26,8 +26,11 @@ COPY services/localega-tsd-proxy/src/ services/localega-tsd-proxy/src/
 
 RUN ./gradlew :services:localega-tsd-proxy:build -x test --no-daemon
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
 COPY --from=builder /app/services/localega-tsd-proxy/build/libs/localega-tsd-proxy.jar /app/app.jar
 EXPOSE 8080
-CMD ["java", "-XX:+UseG1GC", "-jar", "app.jar"]
+# CVE-2026-114938: the JDK's AVX-512 Base64 decoder corrupts memory on crafted input, and the
+# proxy decodes Authorization headers before login. Drop the flag once the base image ships
+# Temurin 21.0.13.1 or later.
+CMD ["java", "-XX:+UseG1GC", "-XX:-UseBASE64Intrinsics", "-jar", "app.jar"]

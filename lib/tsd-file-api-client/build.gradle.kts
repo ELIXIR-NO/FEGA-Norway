@@ -1,11 +1,21 @@
 plugins {
     id("java-library")
-    id("io.freefair.lombok") version "9.8.2"
+    id("io.freefair.lombok") version "9.8.3"
     id("formatting-conventions")
     id("maven-publish")
 }
 
 group = "elixir.no"
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(25))
+    }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(25)
+}
 
 repositories {
     mavenCentral()
@@ -16,7 +26,7 @@ dependencies {
     compileOnly("org.projectlombok:lombok:1.18.48")
     annotationProcessor("org.projectlombok:lombok:1.18.48")
 
-    implementation("org.apache.commons:commons-lang3:3.21.0")
+    implementation("org.apache.commons:commons-lang3:3.22.0")
     implementation("commons-io:commons-io:2.22.0")
     implementation("com.google.code.gson:gson:2.15.0")
 
