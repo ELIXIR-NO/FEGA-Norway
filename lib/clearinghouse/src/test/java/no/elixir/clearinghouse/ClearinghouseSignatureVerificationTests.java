@@ -73,8 +73,9 @@ public class ClearinghouseSignatureVerificationTests {
             .replace(
                 "https://login.elixir-czech.org/oidc/jwk", mockWebServer.url("/jwk").toString());
 
-    // Only the empty-passport case reaches the network: verification runs before the /userinfo
-    // call, so a forged access token never gets that far.
+    // The OIDC-discovery tests hit the network for the config and JWKS endpoints before
+    // verification even starts; only the /userinfo call is gated on it, so a forged access
+    // token never reaches the empty-passport response.
     MockResponse emptyPassport =
         new MockResponse().setResponseCode(200).setBody(PASSPORT_WITHOUT_VISAS);
     MockResponse jwkResponse = new MockResponse().setResponseCode(200).setBody(jwk);
