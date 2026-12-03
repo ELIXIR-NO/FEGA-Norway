@@ -183,8 +183,8 @@ public enum Clearinghouse {
    * @throws SignatureException if the token signature does not verify against the key.
    */
   public Collection<String> getVisaTokens(String accessToken, String openIDConfigurationURL) {
+    var jwksURL = fetchJwksUri(openIDConfigurationURL);
     try {
-      var jwksURL = fetchJwksUri(openIDConfigurationURL);
       var keyId = getHeaderItemValue(accessToken, KID);
       var jwk = JWKProvider.INSTANCE.get(jwksURL, keyId);
 
@@ -297,6 +297,7 @@ public enum Clearinghouse {
    * @param token JWT to verify (an access token, a visa token, or any other GA4GH JWT).
    * @param publicKey RSA public key to verify the signature against.
    * @return verified claims.
+   * @throws IllegalArgumentException if the public key is not a valid RSA key.
    * @throws SignatureException if the token signature does not verify against the key.
    */
   private Claims verifyAndGetClaimsWithPublicKey(String token, RSAPublicKey publicKey) {
@@ -317,7 +318,8 @@ public enum Clearinghouse {
    * @param token JWT to verify.
    * @param pemPublicKey PEM-encoded RSA public key.
    * @return verified claims.
-   * @throws GeneralSecurityException if the PEM key cannot be parsed.
+   * @throws GeneralSecurityException if the key is not an X.509 RSA public key.
+   * @throws IllegalArgumentException if the PEM body is not valid base64.
    * @throws SignatureException if the token signature does not verify against the key.
    */
   public Claims verifyAndGetClaimsWithPEMPublicKey(String token, String pemPublicKey)
@@ -329,10 +331,17 @@ public enum Clearinghouse {
    * Verifies a JWT's signature using the key discovered via the given OpenID configuration URL (its
    * JWKS, matched to the token's {@code kid} header) and returns its claims.
    *
+   * <p>Checks the signature, {@code exp} and {@code nbf} only; {@code iss} and {@code aud} are left
+   * to the caller.
+   *
    * @param token JWT to verify.
    * @param openIDConfigurationURL ".well-known/openid-configuration" full URL.
    * @return verified claims.
    * @throws SignatureException if the token signature does not verify against the key.
+   * @throws io.jsonwebtoken.JwtException if the token is malformed, expired, or not yet valid.
+   * @throws RuntimeException if the discovery document or the JWKS cannot be fetched.
+   * @throws NullPointerException if the token has no {@code kid} header.
+   * @throws ClassCastException if the discovered key is not an RSA key.
    */
   public Claims verifyAndGetClaimsWithOidcUrl(String token, String openIDConfigurationURL) {
     var jwksURL = fetchJwksUri(openIDConfigurationURL);
@@ -354,7 +363,7 @@ public enum Clearinghouse {
 
   private RSAPublicKey readPEMKey(String publicKey) throws GeneralSecurityException {
     KeyFactory keyFactory = KeyFactory.getInstance(RSA);
-    publicKey = publicKey.replaceAll(KEY_WRAPPING, "").replaceAll("\\s", "").trim();
+    publicKey = publicKey.replaceAll(KEY_WRAPPING, "").replaceAll("\\s", "");
     var decodedKey = Base64.getDecoder().decode(publicKey);
     return (RSAPublicKey) keyFactory.generatePublic(new X509EncodedKeySpec(decodedKey));
   }
