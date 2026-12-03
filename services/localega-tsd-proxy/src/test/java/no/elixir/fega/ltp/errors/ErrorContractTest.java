@@ -300,18 +300,15 @@ class ErrorContractTest {
   @Test
   void downloadFailingAfterTheFirstBytesIsNotEndedAsAComplete200() throws Exception {
     when(tsd.downloadFile(eq(TSD_TOKEN), eq("egaout"), eq("a.c4gh"), any(OutputStream.class)))
-        .thenAnswer(
-            invocation -> {
-              OutputStream out = invocation.getArgument(3, OutputStream.class);
-              out.write("first-segment".getBytes(StandardCharsets.UTF_8));
-              out.flush();
-              throw new IOException("TSD connection reset " + LEAK);
-            });
+        .thenAnswer(invocation -> {
+          OutputStream out = invocation.getArgument(3, OutputStream.class);
+          out.write("first-segment".getBytes(StandardCharsets.UTF_8));
+          out.flush();
+          throw new IOException("TSD connection reset " + LEAK);
+        });
 
-    assertThatThrownBy(
-            () ->
-                mvc.perform(
-                    get("/stream/a.c4gh").header(HttpHeaders.PROXY_AUTHORIZATION, bearer())))
+    assertThatThrownBy(() ->
+            mvc.perform(get("/stream/a.c4gh").header(HttpHeaders.PROXY_AUTHORIZATION, bearer())))
         .hasStackTraceContaining("TSD connection reset");
   }
 
@@ -329,13 +326,12 @@ class ErrorContractTest {
   @Test
   void downloadStreamsTheFileAsAnAttachment() throws Exception {
     when(tsd.downloadFile(eq(TSD_TOKEN), eq("egaout"), eq("a.c4gh"), any(OutputStream.class)))
-        .thenAnswer(
-            invocation -> {
-              invocation
-                  .getArgument(3, OutputStream.class)
-                  .write("crypt4gh".getBytes(StandardCharsets.UTF_8));
-              return status(new TSDFileAPIResponse(), 200);
-            });
+        .thenAnswer(invocation -> {
+          invocation
+              .getArgument(3, OutputStream.class)
+              .write("crypt4gh".getBytes(StandardCharsets.UTF_8));
+          return status(new TSDFileAPIResponse(), 200);
+        });
 
     MvcResult result =
         mvc.perform(get("/stream/a.c4gh").header(HttpHeaders.PROXY_AUTHORIZATION, bearer()))

@@ -108,11 +108,10 @@ public class ProxyController {
     ResumableUpload resumableUpload =
         tsdFileAPIClient
             .getResumableUpload(token, tsdAppId, response.getId())
-            .orElseThrow(
-                () ->
-                    new ProxyException(
-                        ErrorCode.UPSTREAM_FAILED,
-                        "TSD lists no resumable upload " + response.getId()));
+            .orElseThrow(() ->
+                new ProxyException(
+                    ErrorCode.UPSTREAM_FAILED,
+                    "TSD lists no resumable upload " + response.getId()));
     if (!md5.equalsIgnoreCase(resumableUpload.getMd5Sum())) {
       try {
         tsdFileAPIClient.deleteResumableUpload(token, tsdAppId, response.getId());
