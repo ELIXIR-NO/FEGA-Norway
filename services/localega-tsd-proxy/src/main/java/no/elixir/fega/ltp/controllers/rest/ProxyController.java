@@ -10,6 +10,7 @@ import no.elixir.fega.ltp.aspects.NoEgaAuth;
 import no.elixir.fega.ltp.aspects.ProcessArgumentsAspect;
 import no.elixir.fega.ltp.errors.ErrorCode;
 import no.elixir.fega.ltp.errors.ProxyException;
+import no.uio.ifi.tc.ResumableUploadNotFoundException;
 import no.uio.ifi.tc.TSDFileAPIClient;
 import no.uio.ifi.tc.model.pojo.Chunk;
 import no.uio.ifi.tc.model.pojo.Message;
@@ -115,6 +116,8 @@ public class ProxyController {
     if (!md5.equalsIgnoreCase(resumableUpload.getMd5Sum())) {
       try {
         tsdFileAPIClient.deleteResumableUpload(token, tsdAppId, response.getId());
+      } catch (ResumableUploadNotFoundException e) {
+        // TSD already dropped it, which is all the delete was for.
       } catch (IOException e) {
         log.error(
             "Could not discard resumable upload {} after a checksum mismatch", response.getId(), e);
@@ -149,8 +152,11 @@ public class ProxyController {
   }
 
   /**
-   * Lists uploaded files.
+   * Lists uploaded files. Only the exact {@code inbox=false} reaches the outbox handler, so any
+   * {@code inbox} value here other than {@code true} is refused: one that once meant the outbox
+   * ({@code 0}, {@code FALSE}, {@code no}) must not be answered with the inbox.
    *
+   * @param inbox Absent or {@code true}.
    * @param page Page number.
    * @param perPage Items per page.
    * @return List of uploaded files.
@@ -158,9 +164,13 @@ public class ProxyController {
    */
   @GetMapping("/files")
   public ResponseEntity<TSDFiles> getInboxFiles(
+      @RequestParam(value = "inbox", required = false) String inbox,
       @RequestParam(value = "page", defaultValue = "0") int page,
       @RequestParam(value = "per_page", defaultValue = "50000") int perPage)
       throws IOException {
+    if (inbox != null && !"true".equals(inbox)) {
+      throw new ProxyException(ErrorCode.INVALID_REQUEST, "inbox is neither true nor false");
+    }
     return listFiles(tsdAppId, page, perPage);
   }
 

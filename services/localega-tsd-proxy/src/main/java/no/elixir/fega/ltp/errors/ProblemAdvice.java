@@ -45,10 +45,14 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
     return null;
   }
 
-  /** Apart from a client abort, the only I/O a controller does is its calls to TSD. */
-  @ExceptionHandler(IOException.class)
-  public ResponseEntity<ProblemDetail> handleIOException(
-      IOException e, HttpServletRequest request, HttpServletResponse response) throws Exception {
+  /**
+   * A dependency failed. Apart from a client abort, the only I/O a controller does is its calls to
+   * TSD. TokenService wraps every failure on the user's own tokens, so a JwtException that gets
+   * this far is the TSD client refusing the token TSD issued.
+   */
+  @ExceptionHandler({IOException.class, JwtException.class, AmqpException.class})
+  public ResponseEntity<ProblemDetail> handleUpstreamFailure(
+      Exception e, HttpServletRequest request, HttpServletResponse response) throws Exception {
     return problem(ErrorCode.UPSTREAM_FAILED, e, request, response);
   }
 
@@ -60,22 +64,6 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
       ResumableUploadNotFoundException e, HttpServletRequest request, HttpServletResponse response)
       throws Exception {
     return problem(ErrorCode.UPLOAD_NOT_FOUND, e, request, response);
-  }
-
-  /**
-   * TokenService wraps every failure on the user's own tokens, so a JwtException that gets this far
-   * is the TSD client refusing the token TSD issued.
-   */
-  @ExceptionHandler(JwtException.class)
-  public ResponseEntity<ProblemDetail> handleMalformedTsdToken(
-      JwtException e, HttpServletRequest request, HttpServletResponse response) throws Exception {
-    return problem(ErrorCode.UPSTREAM_FAILED, e, request, response);
-  }
-
-  @ExceptionHandler(AmqpException.class)
-  public ResponseEntity<ProblemDetail> handleAmqpException(
-      AmqpException e, HttpServletRequest request, HttpServletResponse response) throws Exception {
-    return problem(ErrorCode.UPSTREAM_FAILED, e, request, response);
   }
 
   @ExceptionHandler(JsonSchemaValidationException.class)

@@ -23,6 +23,7 @@ import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -41,15 +42,8 @@ class TokenServiceTest {
 
     // A readable PEM keeps parseVerified on the static-key branch; an unreadable path
     // would silently fall back to network JWKS discovery and break test isolation.
-    Path pem = tempDir.resolve("passport-public-key.pem");
-    Files.writeString(
-        pem,
-        "-----BEGIN PUBLIC KEY-----\n"
-            + Base64.getMimeEncoder().encodeToString(trusted.getPublic().getEncoded())
-            + "\n-----END PUBLIC KEY-----\n");
-
     tokenService = new TokenService();
-    ReflectionTestUtils.setField(tokenService, "passportPublicKeyPath", pem.toString());
+    usePem("passport-public-key.pem", Base64.getMimeEncoder());
   }
 
   /**
@@ -78,10 +72,9 @@ class TokenServiceTest {
     try (MockWebServer issuer = jwksIssuer("known-kid")) {
       useJwks(issuer);
 
-      assertThatThrownBy(() -> tokenService.parseVerified(tokenWithKid(trusted, "unknown-kid")))
-          .isInstanceOfSatisfying(
-              ProxyException.class,
-              e -> assertThat(e.getCode()).isEqualTo(ErrorCode.ELIXIR_AAI_TOKEN_INVALID));
+      assertFailsWith(
+          ErrorCode.ELIXIR_AAI_TOKEN_INVALID,
+          () -> tokenService.parseVerified(tokenWithKid(trusted, "unknown-kid")));
     }
   }
 
@@ -103,24 +96,16 @@ class TokenServiceTest {
     useJwks(gone);
     gone.shutdown();
 
-    assertThatThrownBy(() -> tokenService.parseVerified(tokenWithKid(trusted, "known-kid")))
-        .isInstanceOfSatisfying(
-            ProxyException.class,
-            e -> assertThat(e.getCode()).isEqualTo(ErrorCode.UPSTREAM_FAILED));
+    assertFailsWith(
+        ErrorCode.UPSTREAM_FAILED,
+        () -> tokenService.parseVerified(tokenWithKid(trusted, "known-kid")));
   }
 
   /** The visas come from the issuer's userinfo endpoint; an issuer that is down is not a 401. */
   @Test
   void getControlledAccessGrantsVisas_reportsAnUnreachableUserinfoAsUpstream() throws Exception {
     // Clearinghouse reads the PEM itself and takes LF line ends only, unlike parseVerified.
-    Path pem = tempDir.resolve("passport-public-key-lf.pem");
-    Files.writeString(
-        pem,
-        "-----BEGIN PUBLIC KEY-----\n"
-            + Base64.getMimeEncoder(64, new byte[] {'\n'})
-                .encodeToString(trusted.getPublic().getEncoded())
-            + "\n-----END PUBLIC KEY-----\n");
-    ReflectionTestUtils.setField(tokenService, "passportPublicKeyPath", pem.toString());
+    usePem("passport-public-key-lf.pem", Base64.getMimeEncoder(64, new byte[] {'\n'}));
     MockWebServer gone = new MockWebServer();
     gone.start();
     String passportScopedToken =
@@ -132,18 +117,16 @@ class TokenServiceTest {
             .compact();
     gone.shutdown();
 
-    assertThatThrownBy(() -> tokenService.getControlledAccessGrantsVisas(passportScopedToken))
-        .isInstanceOfSatisfying(
-            ProxyException.class,
-            e -> assertThat(e.getCode()).isEqualTo(ErrorCode.UPSTREAM_FAILED));
+    assertFailsWith(
+        ErrorCode.UPSTREAM_FAILED,
+        () -> tokenService.getControlledAccessGrantsVisas(passportScopedToken));
   }
 
   @Test
   void getControlledAccessGrantsVisas_rejectsAMalformedToken() {
-    assertThatThrownBy(() -> tokenService.getControlledAccessGrantsVisas("not-a-jwt"))
-        .isInstanceOfSatisfying(
-            ProxyException.class,
-            e -> assertThat(e.getCode()).isEqualTo(ErrorCode.ELIXIR_AAI_TOKEN_INVALID));
+    assertFailsWith(
+        ErrorCode.ELIXIR_AAI_TOKEN_INVALID,
+        () -> tokenService.getControlledAccessGrantsVisas("not-a-jwt"));
   }
 
   /**
@@ -155,6 +138,22 @@ class TokenServiceTest {
     Claims claims = tokenService.parseVerified(visaShapedToken(trusted));
 
     assertThat(claims.getSubject()).isEqualTo("dummy@elixir-europe.org");
+  }
+
+  private static void assertFailsWith(ErrorCode code, ThrowingCallable call) {
+    assertThatThrownBy(call)
+        .isInstanceOfSatisfying(ProxyException.class, e -> assertThat(e.getCode()).isEqualTo(code));
+  }
+
+  /** Writes the trusted public key as a PEM file and points the service at it. */
+  private void usePem(String fileName, Base64.Encoder encoder) throws IOException {
+    Path pem = tempDir.resolve(fileName);
+    Files.writeString(
+        pem,
+        "-----BEGIN PUBLIC KEY-----\n"
+            + encoder.encodeToString(trusted.getPublic().getEncoded())
+            + "\n-----END PUBLIC KEY-----\n");
+    ReflectionTestUtils.setField(tokenService, "passportPublicKeyPath", pem.toString());
   }
 
   private String visaShapedToken(KeyPair signer) {
