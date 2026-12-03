@@ -51,7 +51,8 @@ token arrived in `Proxy-Authorization`. No failure carries a Basic challenge, so
 
 ## Fixed detail, and the request id
 
-The `detail` is fixed text per code. Exception messages, TSD's answers and Central EGA's text go
+The `detail` is fixed text per code, apart from the two Spring refusals described under the table.
+Exception messages, TSD's answers and Central EGA's text go
 to the server log only and never reach a client. #933's tests plant sentinel text in CEGA and TSD
 failures and assert it never appears in a response body.
 
@@ -69,8 +70,9 @@ holds the real cause.
 | `VISA_DENIED` | 403 | On `/export/gdi`, the token carries no valid visa, or none of its visas grants the requested dataset or file. | No valid visa grants access to the requested resource. |
 | `ACCOUNT_MAPPING_CONFLICT` | 403 | On an upload or an upload notify, the EGA account is already linked to a different LS AAI account. | This EGA account is already linked to a different LS AAI account. |
 | `FILE_NOT_FOUND` | 404 | A download or a delete names a file TSD does not have. | The requested file does not exist. |
-| `FOLDER_NOT_FOUND` | 404 | TSD answers a listing with 404 because the user's folder does not exist. Both the inbox and the outbox listing share this check. | The folder does not exist yet; the first upload creates it. |
-| `INVALID_REQUEST` | 400 | The request is malformed: a chunk without `md5`, a chunk number that is not a number, a bad `fileName`, `fileSize` or `sha256` on notify, or an export body that is missing, lacks its token or fails schema validation. | The request is malformed or misses a required parameter. |
+| `FOLDER_NOT_FOUND` | 404 | TSD answers a listing with 404 because the user's folder does not exist: the inbox before the first upload, the outbox before the first export. | The folder does not exist yet: no file has been placed in it. |
+| `UPLOAD_NOT_FOUND` | 404 | A chunk, a finalize or a `DELETE /resumables` names an `uploadId` that TSD does not list for this user. | The resumable upload does not exist: never started, already complete, or expired. |
+| `INVALID_REQUEST` | 400 | The request is malformed: a chunk without `md5`, a chunk number that is not a number, an `inbox` value other than `true` or `false` on a listing, a bad `fileName`, `fileSize` or `sha256` on notify, or an export body that is missing, lacks its token or fails schema validation. | The request is malformed or misses a required parameter. |
 | `CHECKSUM_MISMATCH` | 422 | An uploaded chunk does not match its MD5. The proxy discards the resumable upload. | The uploaded data does not match its MD5 checksum, so the upload cannot be resumed; upload the whole file again. |
 | `CEGA_UNAVAILABLE` | 503 | Central EGA could not answer the credentials lookup: it is down, timed out, or answered anything other than its unknown-user `400`. | Central EGA could not be reached to check the EGA credentials; try again later. |
 | `UPSTREAM_FAILED` | 502 | A dependency failed: a TSD call (token exchange, listing, upload, download, delete, resumables), a RabbitMQ publish, or an LS AAI or visa issuer that cannot be reached (OpenID configuration, key set, userinfo). | A service the proxy depends on failed; try again later. |
@@ -78,8 +80,11 @@ holds the real cause.
 
 Requests that Spring rejects before any handler runs keep Spring's own status and title. A missing
 required query parameter is one, an unsupported method another. They still carry `INVALID_REQUEST`
-for a 4xx or `INTERNAL` for a 5xx, along with that code's fixed detail and the `requestId`. So
-`INVALID_REQUEST` is usually a 400, but not always.
+for a 4xx or `INTERNAL` for a 5xx, along with the `requestId` and that code's fixed detail. Two of
+them get a detail of their own, because "malformed" would be untrue: a path the proxy does not
+serve answers `404` with "The proxy has no such endpoint.", and an unsupported method answers
+`405` with "The endpoint does not support this HTTP method." So `INVALID_REQUEST` is usually a
+400, but not always.
 
 Required query parameters resolve before authentication. A malformed request therefore answers
 `400` without any credentials being checked, and nothing runs.
@@ -98,8 +103,9 @@ Required query parameters resolve before authentication. A malformed request the
 
 Every file endpoint needs both checks unless it is explicitly exempted, which only the outbox
 listing and the download are. A new endpoint therefore cannot ship without EGA authentication by
-omission. The outbox listing matches `inbox=false` exactly, and any other value is the inbox
-listing.
+omission. The outbox listing matches `inbox=false` exactly. The inbox listing takes `inbox=true`
+or no `inbox` at all, and refuses any other value with `INVALID_REQUEST`, so `0`, `FALSE` or `no`
+never return the inbox to a client that meant the outbox.
 
 `/export/gdi` takes the LS AAI token in its JSON body, not in a header, which is why its
 `ELIXIR_AAI_TOKEN_INVALID` carries no challenge.
@@ -110,8 +116,10 @@ listing.
   `detail`.
 - **Fall back to `status`** for a code you do not know, or for an older proxy that sends none.
 - **Retry only on `502` and `503`.** Every other failure will fail the same way again.
-- **Treat `FOLDER_NOT_FOUND` on an inbox listing as "not created yet".** The first upload creates
-  the folder, so a new user's listing is not an outage.
+- **Treat `FOLDER_NOT_FOUND` as "not created yet".** The first upload creates the inbox folder and
+  the first export the outbox folder, so a new user's listing is not an outage.
+- **Do not restart blindly on `UPLOAD_NOT_FOUND`.** The same answer covers an upload that was
+  already finalized, so list the inbox first; the file may be there.
 - **Expect a dropped connection, not a problem document,** when a download fails after its first
   bytes. The `200` has already gone out, so the proxy drops the connection rather than let a
   truncated file look complete.
@@ -121,5 +129,6 @@ listing.
 lands in the new `cli/lega` module of
 [#932](https://github.com/ELIXIR-NO/FEGA-Norway/pull/932).
 
-The `tsd-api-mock` used by the local stack answers a missing folder with `200` and an empty list,
-so the local e2e stack never sees `FOLDER_NOT_FOUND`.
+The `tsd-api-mock` used by the local stack answers a missing inbox folder with `200` and an empty
+list, but a missing outbox folder with `404`, as TSD does. The local e2e stack therefore sees
+`FOLDER_NOT_FOUND` on an outbox listing before the first export, and never on an inbox listing.
