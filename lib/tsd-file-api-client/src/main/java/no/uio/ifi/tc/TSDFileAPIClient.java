@@ -157,6 +157,12 @@ public class TSDFileAPIClient {
     return resumableUpload;
   }
 
+  private ResumableUpload requireResumableUpload(String token, String appId, String uploadId)
+      throws IOException {
+    return getResumableUpload(token, appId, uploadId)
+        .orElseThrow(() -> new ResumableUploadNotFoundException(uploadId));
+  }
+
   /**
    * Uploads the first chunk of data (initializes resumable upload).
    *
@@ -191,11 +197,12 @@ public class TSDFileAPIClient {
    * @param chunk Chunk of data to upload.
    * @param uploadId Upload ID.
    * @return API response.
+   * @throws ResumableUploadNotFoundException When TSD lists no upload with that ID.
    */
   public Chunk uploadChunk(
       String token, String appId, long chunkNumber, byte[] chunk, String uploadId)
       throws IOException {
-    ResumableUpload resumableUpload = getResumableUpload(token, appId, uploadId).orElseThrow();
+    ResumableUpload resumableUpload = requireResumableUpload(token, appId, uploadId);
     String url =
         getURL(
             getEndpoint(
@@ -227,10 +234,11 @@ public class TSDFileAPIClient {
    * @param appId TSD application ID.
    * @param uploadId Upload ID.
    * @return API response.
+   * @throws ResumableUploadNotFoundException When TSD lists no upload with that ID.
    */
   public Chunk finalizeResumableUpload(String token, String appId, String uploadId)
       throws IOException {
-    ResumableUpload resumableUpload = getResumableUpload(token, appId, uploadId).orElseThrow();
+    ResumableUpload resumableUpload = requireResumableUpload(token, appId, uploadId);
     String url =
         getURL(
             getEndpoint(
@@ -255,10 +263,11 @@ public class TSDFileAPIClient {
    * @param appId TSD application ID.
    * @param uploadId Upload ID.
    * @return API response.
+   * @throws ResumableUploadNotFoundException When TSD lists no upload with that ID.
    */
   public Message deleteResumableUpload(String token, String appId, String uploadId)
       throws IOException {
-    ResumableUpload resumableUpload = getResumableUpload(token, appId, uploadId).orElseThrow();
+    ResumableUpload resumableUpload = requireResumableUpload(token, appId, uploadId);
     String url =
         getURL(
             getEndpoint(

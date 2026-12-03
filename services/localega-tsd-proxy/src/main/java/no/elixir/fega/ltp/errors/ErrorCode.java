@@ -7,7 +7,8 @@ import org.springframework.http.HttpStatus;
 /**
  * The stable codes the proxy answers failures with, see ELIXIR-NO/FEGA-Norway#913. Clients switch
  * on the name, which goes out as the {@code code} member of the problem, so a name never changes
- * once released. The detail is fixed per code: it never carries exception or upstream text.
+ * once released. The detail is fixed text, one per code apart from Spring MVC's own 404 and 405,
+ * which share {@code INVALID_REQUEST}: it never carries exception or upstream text.
  */
 @Getter
 @RequiredArgsConstructor
@@ -40,7 +41,11 @@ public enum ErrorCode {
   FOLDER_NOT_FOUND(
       HttpStatus.NOT_FOUND,
       "Folder not found",
-      "The folder does not exist yet; the first upload creates it."),
+      "The folder does not exist yet: no file has been placed in it."),
+  UPLOAD_NOT_FOUND(
+      HttpStatus.NOT_FOUND,
+      "Upload not found",
+      "The resumable upload does not exist: never started, already complete, or expired."),
   INVALID_REQUEST(
       HttpStatus.BAD_REQUEST,
       "Invalid request",

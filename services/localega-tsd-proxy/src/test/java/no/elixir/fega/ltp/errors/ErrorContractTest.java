@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -18,6 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.SignatureException;
 import java.io.IOException;
@@ -28,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
+import no.elixir.clearinghouse.model.Visa;
 import no.elixir.fega.ltp.aspects.AuthAspect;
 import no.elixir.fega.ltp.aspects.CredentialsMappingAspect;
 import no.elixir.fega.ltp.aspects.ProcessArgumentsAspect;
@@ -37,24 +41,29 @@ import no.elixir.fega.ltp.config.SecurityConfig;
 import no.elixir.fega.ltp.controllers.rest.ExportRequestController;
 import no.elixir.fega.ltp.controllers.rest.ProxyController;
 import no.elixir.fega.ltp.dto.Credentials;
+import no.elixir.fega.ltp.exceptions.JsonSchemaValidationException;
 import no.elixir.fega.ltp.services.ExportRequestService;
 import no.elixir.fega.ltp.services.JsonSchemaValidationService;
 import no.elixir.fega.ltp.services.TokenService;
+import no.uio.ifi.tc.ResumableUploadNotFoundException;
 import no.uio.ifi.tc.TSDFileAPIClient;
 import no.uio.ifi.tc.model.pojo.Chunk;
 import no.uio.ifi.tc.model.pojo.Message;
 import no.uio.ifi.tc.model.pojo.ResumableUpload;
+import no.uio.ifi.tc.model.pojo.ResumableUploads;
 import no.uio.ifi.tc.model.pojo.TSDFile;
 import no.uio.ifi.tc.model.pojo.TSDFileAPIResponse;
 import no.uio.ifi.tc.model.pojo.TSDFiles;
 import no.uio.ifi.tc.model.pojo.Token;
 import org.apache.catalina.connector.ClientAbortException;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.ThrowingConsumer;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.amqp.AmqpConnectException;
 import org.springframework.amqp.core.MessagePostProcessor;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -222,8 +231,9 @@ class ErrorContractTest {
   }
 
   /**
-   * TSD answering 404 for a user folder that was never created. Held at UPSTREAM_FAILED until TSD's
-   * answer for a missing folder is confirmed to differ from a broken mount, see #913.
+   * TSD answers 404 for a user folder that does not exist yet: the inbox before the first upload,
+   * the outbox before the first export. TSD answers a missing storage mount the same way, so the
+   * code cannot tell the two apart until unioslo/tsd-file-api#450 is settled.
    */
   @Test
   void listingAMissingTsdFolderIsFolderNotFound() throws Exception {
@@ -288,9 +298,11 @@ class ErrorContractTest {
     when(tsd.downloadFile(eq(TSD_TOKEN), eq("egaout"), eq("a.c4gh"), any(OutputStream.class)))
         .thenReturn(status(new TSDFileAPIResponse(), 404));
 
-    assertProblem(
-        mvc.perform(get("/stream/a.c4gh").header(HttpHeaders.PROXY_AUTHORIZATION, bearer())),
-        ErrorCode.FILE_NOT_FOUND);
+    MvcResult result =
+        assertProblem(
+            mvc.perform(get("/stream/a.c4gh").header(HttpHeaders.PROXY_AUTHORIZATION, bearer())),
+            ErrorCode.FILE_NOT_FOUND);
+    assertNotAnAttachment(result);
   }
 
   /**
@@ -344,6 +356,23 @@ class ErrorContractTest {
   }
 
   @Test
+  void downloadingAnEmptyFileIsStillAnAttachment() throws Exception {
+    when(tsd.downloadFile(eq(TSD_TOKEN), eq("egaout"), eq("a.c4gh"), any(OutputStream.class)))
+        .thenReturn(status(new TSDFileAPIResponse(), 200));
+
+    MvcResult result =
+        mvc.perform(get("/stream/a.c4gh").header(HttpHeaders.PROXY_AUTHORIZATION, bearer()))
+            .andReturn();
+
+    assertThat(result.getResponse().getStatus()).isEqualTo(200);
+    assertThat(result.getResponse().getContentType())
+        .isEqualTo(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+    assertThat(result.getResponse().getHeader(HttpHeaders.CONTENT_DISPOSITION))
+        .contains("attachment");
+    assertThat(result.getResponse().getContentAsByteArray()).isEmpty();
+  }
+
+  @Test
   void deletingAMissingFileIsFileNotFound() throws Exception {
     when(tsd.deleteFile(TSD_TOKEN, "ega", "a.c4gh")).thenReturn(status(new Message(), 404));
 
@@ -372,11 +401,25 @@ class ErrorContractTest {
   }
 
   @Test
-  void springsOwnClientErrorsKeepTheirStatusAndGetACode() throws Exception {
-    MvcResult result = mvc.perform(withCredentials(put("/files"))).andReturn();
-
-    assertThat(result.getResponse().getStatus()).isEqualTo(405);
-    assertThat(body(result)).containsEntry("code", "INVALID_REQUEST").containsKey("requestId");
+  void springsOwnClientErrorsKeepTheirStatusAndGetACodeAndATruthfulDetail() throws Exception {
+    assertProblem(
+        mvc.perform(withCredentials(put("/files"))),
+        HttpStatus.METHOD_NOT_ALLOWED,
+        "Method Not Allowed",
+        "The endpoint does not support this HTTP method.",
+        ErrorCode.INVALID_REQUEST);
+    assertProblem(
+        mvc.perform(withCredentials(get("/no-such-endpoint"))),
+        HttpStatus.NOT_FOUND,
+        "Not Found",
+        "The proxy has no such endpoint.",
+        ErrorCode.INVALID_REQUEST);
+    assertProblem(
+        mvc.perform(withCredentials(delete("/files"))),
+        HttpStatus.BAD_REQUEST,
+        "Bad Request",
+        ErrorCode.INVALID_REQUEST.getDetail(),
+        ErrorCode.INVALID_REQUEST);
   }
 
   @Test
@@ -481,18 +524,256 @@ class ErrorContractTest {
 
   @Test
   void exportWithTheBrokerDownIsUpstreamFailed() throws Exception {
-    doThrow(new AmqpConnectException(new IOException("Connection refused " + LEAK)))
-        .when(rabbitTemplate)
-        .convertAndSend(
-            anyString(), anyString(), any(Object.class), any(MessagePostProcessor.class));
+    brokerIsDown();
+
+    assertProblem(
+        mvc.perform(fegaExport().header(HttpHeaders.AUTHORIZATION, adminBasic())),
+        ErrorCode.UPSTREAM_FAILED);
+  }
+
+  @Test
+  void tokenForAnotherAudienceIsTokenInvalid() throws Exception {
+    Claims claims = Jwts.claims().subject(ELIXIR_ID).audience().add("other-client").and().build();
+    when(tokenService.parseVerified(LS_AAI_TOKEN)).thenReturn(claims);
+
+    assertProblem(mvc.perform(withCredentials(get("/files"))), ErrorCode.ELIXIR_AAI_TOKEN_INVALID);
+    verifyNoInteractions(tsd);
+  }
+
+  @Test
+  void tokenWithoutASubjectIsTokenInvalid() throws Exception {
+    Claims claims = Jwts.claims().audience().add("test-client").and().build();
+    when(tokenService.parseVerified(LS_AAI_TOKEN)).thenReturn(claims);
+
+    assertProblem(mvc.perform(withCredentials(get("/files"))), ErrorCode.ELIXIR_AAI_TOKEN_INVALID);
+    verifyNoInteractions(tsd);
+  }
+
+  @Test
+  void unreachableVisaIssuerIsUpstreamFailed() throws Exception {
+    when(tokenService.getControlledAccessGrantsVisas(LS_AAI_TOKEN))
+        .thenThrow(
+            new ProxyException(
+                ErrorCode.UPSTREAM_FAILED,
+                "userinfo unreachable",
+                new IOException("Connection refused " + LEAK)));
+
+    assertProblem(mvc.perform(withCredentials(get("/files"))), ErrorCode.UPSTREAM_FAILED);
+    verifyNoInteractions(tsd);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"Basic not-base64!", "Basic ZWdhLXVzZXI="})
+  void malformedBasicCredentialsAreEgaAuthFailed(String authorization) throws Exception {
+    assertProblem(
+        mvc.perform(
+            get("/files")
+                .header(HttpHeaders.PROXY_AUTHORIZATION, bearer())
+                .header(HttpHeaders.AUTHORIZATION, authorization)),
+        ErrorCode.EGA_AUTH_FAILED);
+    verifyNoInteractions(cega);
+  }
+
+  /** The TSD client refuses a TSD token that is not a JWT; that is TSD's fault, not the user's. */
+  @Test
+  void malformedTsdTokenIsUpstreamFailed() throws Exception {
+    when(tsd.listFiles(eq(TSD_TOKEN), anyString(), anyInt(), anyInt()))
+        .thenThrow(new JwtException("Invalid JWT token " + LEAK));
+
+    assertProblem(mvc.perform(withCredentials(get("/files"))), ErrorCode.UPSTREAM_FAILED);
+  }
+
+  @Test
+  void nonNumericChunkIsInvalidRequestBeforeSendingTheChunk() throws Exception {
+    assertProblem(
+        mvc.perform(
+            withCredentials(
+                patch("/stream/a.c4gh")
+                    .param("uploadId", "upload-1")
+                    .param("chunk", "two")
+                    .param("md5", "f".repeat(32))
+                    .content(new byte[] {1}))),
+        ErrorCode.INVALID_REQUEST);
+    verify(tsd, never()).uploadChunk(any(), any(), anyLong(), any(), any());
+  }
+
+  /** Chunk, finalize and resumable delete each name an upload; TSD may have discarded it. */
+  static Stream<Arguments> callsNamingAnUpload() {
+    return Stream.of(
+        Arguments.of(
+            Named.of(
+                "chunk",
+                patch("/stream/a.c4gh")
+                    .param("uploadId", "gone")
+                    .param("chunk", "2")
+                    .param("md5", "f".repeat(32))
+                    .content(new byte[] {1}))),
+        Arguments.of(
+            Named.of(
+                "finalize",
+                patch("/stream/a.c4gh").param("uploadId", "gone").param("chunk", "end"))),
+        Arguments.of(Named.of("delete", delete("/resumables").param("uploadId", "gone"))));
+  }
+
+  @ParameterizedTest
+  @MethodSource("callsNamingAnUpload")
+  void unknownUploadIdIsUploadNotFound(MockHttpServletRequestBuilder call) throws Exception {
+    ResumableUploadNotFoundException gone = new ResumableUploadNotFoundException("gone");
+    when(tsd.uploadChunk(any(), any(), anyLong(), any(), any())).thenThrow(gone);
+    when(tsd.finalizeResumableUpload(any(), any(), any())).thenThrow(gone);
+    when(tsd.deleteResumableUpload(any(), any(), any())).thenThrow(gone);
+
+    assertProblem(mvc.perform(withCredentials(call)), ErrorCode.UPLOAD_NOT_FOUND);
+    verifyNoInteractions(rabbitTemplate);
+  }
+
+  @ParameterizedTest
+  @MethodSource("callsNamingAnUpload")
+  void tsdRefusingACallThatNamesAnUploadIsUpstreamFailed(MockHttpServletRequestBuilder call)
+      throws Exception {
+    when(tsd.uploadChunk(any(), any(), anyLong(), any(), any()))
+        .thenReturn(status(new Chunk(), 500));
+    when(tsd.finalizeResumableUpload(any(), any(), any())).thenReturn(status(new Chunk(), 500));
+    when(tsd.deleteResumableUpload(any(), any(), any())).thenReturn(status(new Message(), 500));
+
+    assertProblem(mvc.perform(withCredentials(call)), ErrorCode.UPSTREAM_FAILED);
+    verifyNoInteractions(rabbitTemplate);
+  }
+
+  @Test
+  void tsdRefusingTheFirstChunkIsUpstreamFailed() throws Exception {
+    when(tsd.initializeResumableUpload(eq(TSD_TOKEN), eq("ega"), any(), eq("a.c4gh")))
+        .thenReturn(status(new Chunk(), 507));
 
     assertProblem(
         mvc.perform(
-            post("/export/fega")
+            withCredentials(
+                patch("/stream/a.c4gh").param("md5", "f".repeat(32)).content(new byte[] {1}))),
+        ErrorCode.UPSTREAM_FAILED);
+  }
+
+  @Test
+  void tsdRefusingTheResumablesListingIsUpstreamFailed() throws Exception {
+    when(tsd.listResumableUploads(TSD_TOKEN, "ega"))
+        .thenReturn(status(new ResumableUploads(), 500));
+
+    assertProblem(mvc.perform(withCredentials(get("/resumables"))), ErrorCode.UPSTREAM_FAILED);
+  }
+
+  @Test
+  void tsdRefusingADownloadForAnotherReasonIsUpstreamFailed() throws Exception {
+    when(tsd.downloadFile(eq(TSD_TOKEN), eq("egaout"), eq("a.c4gh"), any(OutputStream.class)))
+        .thenReturn(status(new TSDFileAPIResponse(), 403));
+
+    MvcResult result =
+        assertProblem(
+            mvc.perform(get("/stream/a.c4gh").header(HttpHeaders.PROXY_AUTHORIZATION, bearer())),
+            ErrorCode.UPSTREAM_FAILED);
+    assertNotAnAttachment(result);
+  }
+
+  @Test
+  void tsdRefusingADeleteForAnotherReasonIsUpstreamFailed() throws Exception {
+    when(tsd.deleteFile(TSD_TOKEN, "ega", "a.c4gh")).thenReturn(status(new Message(), 500));
+
+    assertProblem(
+        mvc.perform(withCredentials(delete("/files").param("fileName", "a.c4gh"))),
+        ErrorCode.UPSTREAM_FAILED);
+    verifyNoInteractions(rabbitTemplate);
+  }
+
+  /** The three calls that publish to the broker once TSD has done its part. */
+  static Stream<Arguments> callsThatPublish() {
+    return Stream.of(
+        Arguments.of(
+            Named.of(
+                "finalize",
+                patch("/stream/a.c4gh")
+                    .param("uploadId", "upload-1")
+                    .param("chunk", "end")
+                    .param("fileSize", "10")
+                    .param("sha256", SHA256))),
+        Arguments.of(
+            Named.of(
+                "notify",
+                post("/stream/a.c4gh/notify").param("fileSize", "10").param("sha256", SHA256))),
+        Arguments.of(Named.of("delete", delete("/files").param("fileName", "a.c4gh"))));
+  }
+
+  @ParameterizedTest
+  @MethodSource("callsThatPublish")
+  void brokerDownAfterTsdSucceededIsUpstreamFailed(MockHttpServletRequestBuilder call)
+      throws Exception {
+    when(tsd.finalizeResumableUpload(TSD_TOKEN, "ega", "upload-1"))
+        .thenReturn(status(new Chunk(), 201));
+    when(tsd.deleteFile(TSD_TOKEN, "ega", "a.c4gh")).thenReturn(status(new Message(), 200));
+    brokerIsDown();
+
+    assertProblem(mvc.perform(withCredentials(call)), ErrorCode.UPSTREAM_FAILED);
+  }
+
+  @Test
+  void egaAccountMappedToAnotherLsAaiAccountIsAConflictOnUploadToo() throws Exception {
+    when(tsd.finalizeResumableUpload(TSD_TOKEN, "ega", "upload-1"))
+        .thenReturn(status(new Chunk(), 201));
+    when(jdbcTemplate.queryForList(anyString(), eq(String.class), any()))
+        .thenReturn(List.of("someone-else@lifescience-ri.eu"));
+
+    assertProblem(
+        mvc.perform(
+            withCredentials(
+                patch("/stream/a.c4gh").param("uploadId", "upload-1").param("chunk", "end"))),
+        ErrorCode.ACCOUNT_MAPPING_CONFLICT);
+  }
+
+  @Test
+  void exportWithoutABodyIsInvalidRequest() throws Exception {
+    assertProblem(
+        mvc.perform(
+            post("/export/gdi")
+                .header(HttpHeaders.AUTHORIZATION, adminBasic())
+                .contentType(MediaType.APPLICATION_JSON)),
+        HttpStatus.BAD_REQUEST,
+        "Bad Request",
+        ErrorCode.INVALID_REQUEST.getDetail(),
+        ErrorCode.INVALID_REQUEST);
+  }
+
+  @Test
+  void exportWithABlankTokenIsInvalidRequest() throws Exception {
+    assertProblem(
+        mvc.perform(
+            post("/export/gdi")
                 .header(HttpHeaders.AUTHORIZATION, adminBasic())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"visaToken\":\"visa\",\"id\":\"EGAD00000000001\",\"userPublicKey\":\"key\",\"type\":\"DATASET_ID\"}")),
+                    "{\"accessToken\":\" \",\"id\":\"EGAD00000000001\",\"userPublicKey\":\"key\",\"type\":\"DATASET_ID\"}")),
+        ErrorCode.INVALID_REQUEST);
+    verifyNoInteractions(tokenService);
+  }
+
+  @Test
+  void exportFailingTheMessageSchemaIsInvalidRequest() throws Exception {
+    doThrow(new JsonSchemaValidationException("schema violation " + LEAK))
+        .when(jsonSchemaValidationService)
+        .validate(anyString());
+
+    assertProblem(
+        mvc.perform(fegaExport().header(HttpHeaders.AUTHORIZATION, adminBasic())),
+        ErrorCode.INVALID_REQUEST);
+    verifyNoInteractions(rabbitTemplate);
+  }
+
+  @Test
+  void gdiExportWithTheBrokerDownIsUpstreamFailed() throws Exception {
+    Visa visa = mock(Visa.class);
+    when(visa.getValue()).thenReturn("https://ega-archive.org/datasets/EGAD00000000001");
+    when(visa.getRawToken()).thenReturn("visa-token");
+    when(tokenService.getControlledAccessGrantsVisas(LS_AAI_TOKEN)).thenReturn(List.of(visa));
+    brokerIsDown();
+
+    assertProblem(
+        mvc.perform(gdiExport().header(HttpHeaders.AUTHORIZATION, adminBasic())),
         ErrorCode.UPSTREAM_FAILED);
   }
 
@@ -500,8 +781,7 @@ class ErrorContractTest {
   static Stream<Arguments> upstreamFailures() {
     return Stream.of(
         Arguments.of(
-            "CEGA unknown user",
-            ErrorCode.EGA_AUTH_FAILED,
+            Named.of("CEGA unknown user", ErrorCode.EGA_AUTH_FAILED),
             (ThrowingConsumer<ErrorContractTest>)
                 t ->
                     when(t.cega.getCredentials(EGA_USER))
@@ -513,8 +793,7 @@ class ErrorContractTest {
                                 LEAK.getBytes(StandardCharsets.UTF_8),
                                 StandardCharsets.UTF_8))),
         Arguments.of(
-            "CEGA 5xx",
-            ErrorCode.CEGA_UNAVAILABLE,
+            Named.of("CEGA 5xx", ErrorCode.CEGA_UNAVAILABLE),
             (ThrowingConsumer<ErrorContractTest>)
                 t ->
                     when(t.cega.getCredentials(EGA_USER))
@@ -526,15 +805,13 @@ class ErrorContractTest {
                                 LEAK.getBytes(StandardCharsets.UTF_8),
                                 StandardCharsets.UTF_8))),
         Arguments.of(
-            "TSD I/O failure",
-            ErrorCode.UPSTREAM_FAILED,
+            Named.of("TSD I/O failure", ErrorCode.UPSTREAM_FAILED),
             (ThrowingConsumer<ErrorContractTest>)
                 t ->
                     when(t.tsd.listFiles(eq(TSD_TOKEN), anyString(), anyInt(), anyInt()))
                         .thenThrow(new IOException(LEAK))),
         Arguments.of(
-            "TSD error status",
-            ErrorCode.UPSTREAM_FAILED,
+            Named.of("TSD error status", ErrorCode.UPSTREAM_FAILED),
             (ThrowingConsumer<ErrorContractTest>)
                 t -> {
                   TSDFiles failed = listing(503, null);
@@ -544,10 +821,10 @@ class ErrorContractTest {
                 }));
   }
 
-  @ParameterizedTest(name = "{0}")
+  @ParameterizedTest
   @MethodSource("upstreamFailures")
   void upstreamTextNeverReachesTheClient(
-      String name, ErrorCode code, ThrowingConsumer<ErrorContractTest> failure) throws Throwable {
+      ErrorCode code, ThrowingConsumer<ErrorContractTest> failure) throws Throwable {
     failure.accept(this);
 
     MvcResult result = assertProblem(mvc.perform(withCredentials(get("/files"))), code);
@@ -560,20 +837,43 @@ class ErrorContractTest {
    * requestId} are top-level members, which is where clients read them.
    */
   private MvcResult assertProblem(ResultActions actions, ErrorCode code) throws Exception {
+    return assertProblem(actions, code.getStatus(), code.getTitle(), code.getDetail(), code);
+  }
+
+  /** For Spring MVC's own refusals, which keep their status and title and get a generic code. */
+  private MvcResult assertProblem(
+      ResultActions actions, HttpStatus status, String title, String detail, ErrorCode code)
+      throws Exception {
     MvcResult result = actions.andReturn();
-    assertThat(result.getResponse().getStatus()).isEqualTo(code.getStatus().value());
+    assertThat(result.getResponse().getStatus()).isEqualTo(status.value());
     assertThat(result.getResponse().getContentType())
         .startsWith(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
     Map<String, Object> problem = body(result);
     assertThat(PROBLEM_MEMBERS).containsAll(problem.keySet());
     assertThat(problem)
-        .containsEntry("status", code.getStatus().value())
-        .containsEntry("title", code.getTitle())
-        .containsEntry("detail", code.getDetail())
+        .containsEntry("status", status.value())
+        .containsEntry("title", title)
+        .containsEntry("detail", detail)
         .containsEntry("code", code.name());
     assertThat((String) problem.get("requestId")).isNotBlank();
     assertThat(result.getResponse().getContentAsString()).doesNotContain(LEAK);
     return result;
+  }
+
+  /**
+   * A problem must not go out as a file to save. Spring's own {@code inline;filename=f.txt} may
+   * stay: it guards a JSON body under a URL that ends in a file extension.
+   */
+  private static void assertNotAnAttachment(MvcResult result) {
+    assertThat(result.getResponse().getHeaders(HttpHeaders.CONTENT_DISPOSITION))
+        .noneMatch(value -> value.startsWith("attachment"));
+  }
+
+  private void brokerIsDown() {
+    doThrow(new AmqpConnectException(new IOException("Connection refused " + LEAK)))
+        .when(rabbitTemplate)
+        .convertAndSend(
+            anyString(), anyString(), any(Object.class), any(MessagePostProcessor.class));
   }
 
   @SuppressWarnings("unchecked")
@@ -595,6 +895,13 @@ class ErrorContractTest {
             "{\"accessToken\":\""
                 + LS_AAI_TOKEN
                 + "\",\"id\":\"EGAD00000000001\",\"userPublicKey\":\"key\",\"type\":\"DATASET_ID\"}");
+  }
+
+  private static MockHttpServletRequestBuilder fegaExport() {
+    return post("/export/fega")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(
+            "{\"visaToken\":\"visa\",\"id\":\"EGAD00000000001\",\"userPublicKey\":\"key\",\"type\":\"DATASET_ID\"}");
   }
 
   private static ProxyException tokenInvalid() {

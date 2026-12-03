@@ -126,6 +126,24 @@ class TSDFileAPIClientTest {
   }
 
   @Test
+  void chunkFinalizeAndDeleteNameTheUploadTsdDoesNotList() {
+    for (int call = 0; call < 3; call++) {
+      tsd.enqueue(json(200, "{\"resumables\":[]}"));
+    }
+
+    assertThrows(
+        ResumableUploadNotFoundException.class,
+        () -> client.uploadChunk(TSD_TOKEN, APP_ID, 2, new byte[] {1}, "gone"));
+    assertThrows(
+        ResumableUploadNotFoundException.class,
+        () -> client.finalizeResumableUpload(TSD_TOKEN, APP_ID, "gone"));
+    assertThrows(
+        ResumableUploadNotFoundException.class,
+        () -> client.deleteResumableUpload(TSD_TOKEN, APP_ID, "gone"));
+    assertEquals(3, tsd.getRequestCount());
+  }
+
+  @Test
   void downloadFileWritesNothingOnANon2xx() throws IOException {
     tsd.enqueue(new MockResponse().setResponseCode(404).setBody("missing"));
     ByteArrayOutputStream out = new ByteArrayOutputStream();

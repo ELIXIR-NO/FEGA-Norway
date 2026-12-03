@@ -1,13 +1,16 @@
 package no.elixir.fega.ltp.errors;
 
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import lombok.extern.slf4j.Slf4j;
 import no.elixir.fega.ltp.exceptions.JsonSchemaValidationException;
+import no.uio.ifi.tc.ResumableUploadNotFoundException;
 import org.apache.catalina.connector.ClientAbortException;
 import org.springframework.amqp.AmqpException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -20,7 +23,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 /**
  * Maps every failure to an RFC 9457 problem with a {@link ErrorCode} and the request id, see
  * ELIXIR-NO/FEGA-Norway#913. Spring MVC's own exceptions keep their statuses through the base
- * class; only the code and request id are added to them.
+ * class; the code, a fixed detail and the request id are added to them.
  */
 @Slf4j
 @RestControllerAdvice
@@ -46,6 +49,26 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
   @ExceptionHandler(IOException.class)
   public ResponseEntity<ProblemDetail> handleIOException(
       IOException e, HttpServletRequest request, HttpServletResponse response) throws Exception {
+    return problem(ErrorCode.UPSTREAM_FAILED, e, request, response);
+  }
+
+  /**
+   * The upload ID names nothing TSD lists: never started, already finalized, or discarded by TSD.
+   */
+  @ExceptionHandler(ResumableUploadNotFoundException.class)
+  public ResponseEntity<ProblemDetail> handleUploadNotFound(
+      ResumableUploadNotFoundException e, HttpServletRequest request, HttpServletResponse response)
+      throws Exception {
+    return problem(ErrorCode.UPLOAD_NOT_FOUND, e, request, response);
+  }
+
+  /**
+   * TokenService wraps every failure on the user's own tokens, so a JwtException that gets this far
+   * is the TSD client refusing the token TSD issued.
+   */
+  @ExceptionHandler(JwtException.class)
+  public ResponseEntity<ProblemDetail> handleMalformedTsdToken(
+      JwtException e, HttpServletRequest request, HttpServletResponse response) throws Exception {
     return problem(ErrorCode.UPSTREAM_FAILED, e, request, response);
   }
 
@@ -82,10 +105,21 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
         ((NativeWebRequest) request).getNativeRequest(HttpServletRequest.class);
     String requestId = RequestIdFilter.requestId(servletRequest);
     log.warn("{} [{}] {}: {}", code, requestId, statusCode.value(), ex.getMessage());
-    problem.setDetail(code.getDetail());
+    problem.setDetail(springDetail(statusCode, code));
     problem.setProperty(CODE, code.name());
     problem.setProperty(RequestIdFilter.REQUEST_ID, requestId);
     return super.handleExceptionInternal(ex, problem, headers, statusCode, request);
+  }
+
+  /** Fixed text for Spring MVC's own refusals, whose statuses one code's detail cannot cover. */
+  private static String springDetail(HttpStatusCode statusCode, ErrorCode code) {
+    if (statusCode.isSameCodeAs(HttpStatus.NOT_FOUND)) {
+      return "The proxy has no such endpoint.";
+    }
+    if (statusCode.isSameCodeAs(HttpStatus.METHOD_NOT_ALLOWED)) {
+      return "The endpoint does not support this HTTP method.";
+    }
+    return code.getDetail();
   }
 
   private ResponseEntity<ProblemDetail> problem(

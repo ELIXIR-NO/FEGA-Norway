@@ -109,6 +109,35 @@ class TokenServiceTest {
             e -> assertThat(e.getCode()).isEqualTo(ErrorCode.UPSTREAM_FAILED));
   }
 
+  /** The visas come from the issuer's userinfo endpoint; an issuer that is down is not a 401. */
+  @Test
+  void getControlledAccessGrantsVisas_reportsAnUnreachableUserinfoAsUpstream() throws Exception {
+    // Clearinghouse reads the PEM itself and takes LF line ends only, unlike parseVerified.
+    Path pem = tempDir.resolve("passport-public-key-lf.pem");
+    Files.writeString(
+        pem,
+        "-----BEGIN PUBLIC KEY-----\n"
+            + Base64.getMimeEncoder(64, new byte[] {'\n'})
+                .encodeToString(trusted.getPublic().getEncoded())
+            + "\n-----END PUBLIC KEY-----\n");
+    ReflectionTestUtils.setField(tokenService, "passportPublicKeyPath", pem.toString());
+    MockWebServer gone = new MockWebServer();
+    gone.start();
+    String passportScopedToken =
+        Jwts.builder()
+            .subject("dummy@elixir-europe.org")
+            .issuer(gone.url("/oidc/").toString())
+            .expiration(new Date(32503680000000L))
+            .signWith(trusted.getPrivate())
+            .compact();
+    gone.shutdown();
+
+    assertThatThrownBy(() -> tokenService.getControlledAccessGrantsVisas(passportScopedToken))
+        .isInstanceOfSatisfying(
+            ProxyException.class,
+            e -> assertThat(e.getCode()).isEqualTo(ErrorCode.UPSTREAM_FAILED));
+  }
+
   @Test
   void getControlledAccessGrantsVisas_rejectsAMalformedToken() {
     assertThatThrownBy(() -> tokenService.getControlledAccessGrantsVisas("not-a-jwt"))

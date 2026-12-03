@@ -184,9 +184,9 @@ public class ProxyController {
   private ResponseEntity<TSDFiles> listFiles(String appId, int page, int perPage)
       throws IOException {
     TSDFiles tsdFiles = tsdFileAPIClient.listFiles(tsdToken(), appId, page, perPage);
-    // TSD creates a user's folder on the first upload, so a 404 here means "not yet", and the
-    // client
-    // decides what to make of it. See ELIXIR-NO/FEGA-Norway#913.
+    // A user's folder exists only once a file has landed in it, the inbox with the first upload
+    // and the outbox with the first export, so a 404 here means "not yet" and the client decides
+    // what to make of it. See ELIXIR-NO/FEGA-Norway#913.
     if (tsdFiles.getStatusCode() == HttpStatus.NOT_FOUND.value()) {
       throw new ProxyException(ErrorCode.FOLDER_NOT_FOUND, "TSD listing: folder not found");
     }
