@@ -520,7 +520,10 @@ public class TSDFileAPIClient {
       OkHttpClient httpClient;
 
       boolean enableSsl =
-          Boolean.parseBoolean(Optional.ofNullable(System.getenv("TSD_SECURE")).orElse("true"));
+          secure != null
+              ? secure
+              : Boolean.parseBoolean(
+                  Optional.ofNullable(System.getenv("TSD_SECURE")).orElse("true"));
 
       if (this.OkhttpClient != null) {
         httpClient = this.OkhttpClient;

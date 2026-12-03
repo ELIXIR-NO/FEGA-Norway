@@ -37,6 +37,7 @@ class TSDFileAPIClientTest {
     client =
         new TSDFileAPIClient.Builder()
             .host(tsd.getHostName() + ":" + tsd.getPort())
+            .secure(false)
             .accessKey("access-key")
             .build();
   }

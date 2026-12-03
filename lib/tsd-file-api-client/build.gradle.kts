@@ -34,7 +34,6 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    environment("TSD_SECURE", "false")
 }
 
 publishing {
