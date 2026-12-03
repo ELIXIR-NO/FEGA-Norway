@@ -265,13 +265,7 @@ func main() {
 		}
 		if downloadingOptions.FileName == "" {
 			fmt.Println(aurora.Blue("File to export is not specified. Downloading the whole outbox folder."))
-			fileList, err := fileManager.ListFiles(
-				false,
-				// Convert user-facing 1-based page to backend 0-based index
-				outboxOptions.Page-1,
-				outboxOptions.PerPage,
-				outboxOptions.All,
-			)
+			fileList, err := fileManager.ListFiles(false, 0, 100, true)
 			if err != nil {
 				log.Fatal(aurora.Red(err))
 			}
