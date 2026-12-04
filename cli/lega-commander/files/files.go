@@ -106,7 +106,7 @@ func (fm defaultFileManager) ListFiles(
 
 	if fetchAll {
 		requestPerPage = safePerPageLimit
-		requestStart = 1
+		requestStart = 0
 		startIndexInFirstPage = 0
 	} else if perPage > safePerPageLimit {
 		requestPerPage = safePerPageLimit
