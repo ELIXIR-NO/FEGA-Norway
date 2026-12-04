@@ -89,7 +89,7 @@ func TestListFilesOutbox(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	fileList, err := fileManager.ListFiles(false, 1, 100, true)
+	fileList, err := fileManager.ListFiles(false, 1, 100, false)
 
 	if client.calls != 1 {
 		t.Fatalf("request count: %d, expected 1", client.calls)
@@ -145,12 +145,12 @@ func TestListFilesOutboxFetchAllPages(t *testing.T) {
 		t.Fatalf("file count: %d, expected 3", len(*fileList))
 	}
 
-	if len(client.pages) != 2 {
-		t.Fatalf("request count: %d, expected 2", len(client.pages))
+	if len(client.pages) != 3 {
+		t.Fatalf("request count: %d, expected 3", len(client.pages))
 	}
 
-	if client.pages[0] != "0" || client.pages[1] != "1" {
-		t.Errorf("requested pages: %v, expected [0 1]", client.pages)
+	if client.pages[0] != "1" || client.pages[1] != "2" || client.pages[2] != "3" {
+		t.Errorf("requested pages: %v, expected [1 2 3]", client.pages)
 	}
 }
 
@@ -254,14 +254,14 @@ func (c *multiPageMockClient) DoRequest(
 	var responseBody string
 
 	switch params["page"] {
-	case "0":
+	case "1":
 		responseBody = `{
 			"files": [
 				{"fileName":"first.enc","size":100,"modifiedDate":"2010"},
 				{"fileName":"second.enc","size":200,"modifiedDate":"2011"}
 			]
 		}`
-	case "1":
+	case "2":
 		responseBody = `{
 			"files": [
 				{"fileName":"third.enc","size":300,"modifiedDate":"2012"}
