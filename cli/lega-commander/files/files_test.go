@@ -1,6 +1,7 @@
 package files
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -156,6 +157,38 @@ func TestListFilesOutboxFetchAllPages(t *testing.T) {
 	}
 }
 
+func TestListFilesOutboxPaginationContinuesAfterFirstPageOffset(t *testing.T) {
+	_ = os.Setenv("CENTRAL_EGA_USERNAME", "user")
+	_ = os.Setenv("CENTRAL_EGA_PASSWORD", "pass")
+	_ = os.Setenv("LOCAL_EGA_INSTANCE_URL", "http://localhost/")
+	_ = os.Setenv("ELIXIR_AAI_TOKEN", "token")
+
+	client := &offsetPaginationMockClient{}
+	var requestClient requests.Client = client
+
+	fileManager, err := NewFileManager(&requestClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fileList, err := fileManager.ListFiles(false, 1, 750, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if fileList == nil {
+		t.Fatal("file list is nil")
+	}
+
+	if len(*fileList) != 750 {
+		t.Fatalf("file count: %d, expected 750", len(*fileList))
+	}
+
+	if len(client.pages) != 2 || client.pages[0] != "1" || client.pages[1] != "2" {
+		t.Fatalf("requested pages: %v, expected [1 2]", client.pages)
+	}
+}
+
 func TestDeleteInboxFile200(t *testing.T) {
 	_ = os.Setenv("CENTRAL_EGA_USERNAME", "user")
 	_ = os.Setenv("CENTRAL_EGA_PASSWORD", "pass")
@@ -278,6 +311,45 @@ func (c *multiPageMockClient) DoRequest(
 	return &http.Response{
 		StatusCode: http.StatusOK,
 		Body:       io.NopCloser(strings.NewReader(responseBody)),
+	}, nil
+}
+
+type offsetPaginationMockClient struct {
+	pages []string
+}
+
+func (c *offsetPaginationMockClient) DoRequest(
+	method, url string,
+	_ io.Reader,
+	_, params map[string]string,
+	_, _ string,
+) (*http.Response, error) {
+	c.pages = append(c.pages, params["page"])
+
+	page := params["page"]
+	perPage := params["per_page"]
+	if perPage != strconv.Itoa(safePerPageLimit) {
+		return &http.Response{
+			StatusCode: http.StatusBadRequest,
+			Body:       io.NopCloser(strings.NewReader("unexpected per_page")),
+		}, nil
+	}
+
+	if page == "1" || page == "2" {
+		files := make([]string, 0, safePerPageLimit)
+		for i := 0; i < safePerPageLimit; i++ {
+			files = append(files, fmt.Sprintf(`{"fileName":"f-%s-%d.enc","size":100,"modifiedDate":"2010"}`, page, i))
+		}
+		responseBody := `{"files":[` + strings.Join(files, ",") + `]}`
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(responseBody)),
+		}, nil
+	}
+
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(`{"files":[]}`)),
 	}, nil
 }
 

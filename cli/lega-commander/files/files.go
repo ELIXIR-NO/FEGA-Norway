@@ -171,6 +171,7 @@ func (fm defaultFileManager) ListFiles(
 		_ = resp.Body.Close()
 
 		pageFiles := parsePageFiles(body)
+		backendPageCount := len(pageFiles)
 		if startIndexInFirstPage > 0 {
 			if startIndexInFirstPage >= len(pageFiles) {
 				break
@@ -188,7 +189,7 @@ func (fm defaultFileManager) ListFiles(
 			out = out[:perPage]
 			break
 		}
-		if !fetchAll && len(pageFiles) < requestPerPage {
+		if !fetchAll && backendPageCount < requestPerPage {
 			break
 		}
 		current++
