@@ -1,5 +1,8 @@
 package no.elixir.clearinghouse;
 
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.MalformedJwtException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.interfaces.RSAPublicKey;
@@ -29,6 +32,7 @@ public class ClearinghouseTests {
 
   private HttpUrl userInfoEndpoint;
   private HttpUrl oidcConfigEndpoint;
+  private HttpUrl failingOidcConfigEndpoint;
 
   @SneakyThrows
   @BeforeEach
@@ -39,7 +43,8 @@ public class ClearinghouseTests {
     String baseUrl = mockWebServer.url("/").toString();
     HttpUrl jwkEndPoint = mockWebServer.url("/jwk");
     userInfoEndpoint = mockWebServer.url("/userinfo");
-    oidcConfigEndpoint = mockWebServer.url("/config");
+    oidcConfigEndpoint = mockWebServer.url("/.well-known/openid-configuration");
+    failingOidcConfigEndpoint = mockWebServer.url("/broken-openid-configuration");
 
     // generate credentials
     credentialsProvider = new CredentialsProvider(baseUrl);
@@ -69,7 +74,8 @@ public class ClearinghouseTests {
             return switch (request.getPath()) {
               case "/userinfo" -> passportResponse;
               case "/jwk" -> jwkResponse;
-              case "/config" -> configResponse;
+              case "/.well-known/openid-configuration" -> configResponse;
+              case "/broken-openid-configuration" -> new MockResponse().setResponseCode(500);
               default -> new MockResponse().setResponseCode(404);
             };
           }
@@ -178,6 +184,54 @@ public class ClearinghouseTests {
     RSAPublicKey publicKey = (RSAPublicKey) credentialsProvider.getPublicKey();
     var visaTokens = Clearinghouse.INSTANCE.getVisaTokensWithPublicKey(accessToken, publicKey);
     Assertions.assertEquals(visaToken, visaTokens.iterator().next());
+  }
+
+  @SneakyThrows
+  @Test
+  public void verifyAndGetClaimsViaOidcDiscoveryTest() {
+    Claims claims =
+        Clearinghouse.INSTANCE.verifyAndGetClaimsWithOidcUrl(
+            accessToken, oidcConfigEndpoint.toString());
+    Assertions.assertEquals("test@elixir-europe.org", claims.getSubject());
+  }
+
+  @SneakyThrows
+  @Test
+  public void verifyAndGetClaimsWithPEMPublicKeyTest() {
+    Claims claims =
+        Clearinghouse.INSTANCE.verifyAndGetClaimsWithPEMPublicKey(accessToken, publicKey);
+    Assertions.assertEquals("test@elixir-europe.org", claims.getSubject());
+  }
+
+  /** An expired token must be rejected rather than silently verified. */
+  @Test
+  public void verifyAndGetClaimsRejectsExpiredToken() {
+    Assertions.assertThrows(
+        ExpiredJwtException.class,
+        () ->
+            Clearinghouse.INSTANCE.verifyAndGetClaimsWithPEMPublicKey(
+                credentialsProvider.getExpiredAccessToken(), publicKey));
+  }
+
+  /** A token that is not well-formed JWT must be rejected rather than silently verified. */
+  @Test
+  public void verifyAndGetClaimsRejectsMalformedToken() {
+    Assertions.assertThrows(
+        MalformedJwtException.class,
+        () -> Clearinghouse.INSTANCE.verifyAndGetClaimsWithPEMPublicKey("not-a-jwt", publicKey));
+  }
+
+  /**
+   * Pins the {@code getVisaTokens} fix: when the OIDC discovery endpoint cannot be read, the caller
+   * must see a failure rather than a verified-empty passport.
+   */
+  @Test
+  public void getVisaTokensPropagatesWhenDiscoveryFails() {
+    Assertions.assertThrows(
+        RuntimeException.class,
+        () ->
+            Clearinghouse.INSTANCE.getVisaTokens(
+                accessToken, failingOidcConfigEndpoint.toString()));
   }
 
   @Test
