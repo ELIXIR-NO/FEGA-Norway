@@ -104,6 +104,11 @@ func (fm defaultFileManager) ListFiles(
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
 			if strings.Contains(string(body), `"tsdFiles" is null`) {
+				// An older proxy answers every failed listing this way, a TSD outage included, so on the
+				// outbox it stays a failure rather than reading as an empty outbox.
+				if !inbox {
+					return nil, errors.New("outbox error: no data has been staged in the outbox yet")
+				}
 				return nil, &FolderNotFoundError{}
 			}
 			return nil, errors.New("authentication error")

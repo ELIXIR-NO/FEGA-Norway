@@ -161,7 +161,10 @@ func listWith(t *testing.T, inbox bool, status int, body string) (*[]File, error
 }
 
 const folderNotFoundProblem = `{"title":"Folder not found","status":404,` +
-	`"detail":"The folder does not exist yet; the first upload creates it.","code":"FOLDER_NOT_FOUND","requestId":"r1"}`
+	`"detail":"The folder does not exist yet: no file has been placed in it.","code":"FOLDER_NOT_FOUND","requestId":"r1"}`
+
+// legacyNullListing is how a proxy before the error codes answers any failed listing.
+const legacyNullListing = `Cannot invoke "java.util.List.size()" because "tsdFiles" is null`
 
 func TestListFilesOutboxFolderNotCreatedYet(t *testing.T) {
 	fileList, err := listWith(t, false, http.StatusNotFound, folderNotFoundProblem)
@@ -190,6 +193,7 @@ func TestListFilesOutboxFailuresStayErrors(t *testing.T) {
 		{"401", http.StatusUnauthorized, `{"status":401,"code":"ELIXIR_AAI_TOKEN_INVALID"}`},
 		{"403 without a body", http.StatusForbidden, ""},
 		{"403 carrying the folder code", http.StatusForbidden, `{"status":403,"code":"FOLDER_NOT_FOUND"}`},
+		{"403 from an older proxy with a null listing", http.StatusForbidden, legacyNullListing},
 		{"500", http.StatusInternalServerError, ""},
 		{"502", http.StatusBadGateway, `{"status":502,"code":"UPSTREAM_FAILED"}`},
 	}
@@ -215,5 +219,13 @@ func TestListFilesInboxFolderNotCreatedYetStaysAnError(t *testing.T) {
 	var notFound *FolderNotFoundError
 	if err == nil || errors.As(err, &notFound) {
 		t.Errorf("error: %v (expected: a plain failure)", err)
+	}
+}
+
+func TestListFilesInboxNullListingFromAnOlderProxyIsAFirstUpload(t *testing.T) {
+	_, err := listWith(t, true, http.StatusForbidden, legacyNullListing)
+	var notFound *FolderNotFoundError
+	if !errors.As(err, &notFound) {
+		t.Errorf("error: %v (expected: FolderNotFoundError)", err)
 	}
 }
