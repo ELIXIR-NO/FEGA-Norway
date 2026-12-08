@@ -9,25 +9,25 @@ parsing message text. It is introduced by
 [ELIXIR-NO/FEGA-Norway#933](https://github.com/ELIXIR-NO/FEGA-Norway/pull/933), which implements
 parts (a) and (b) of [#913](https://github.com/ELIXIR-NO/FEGA-Norway/issues/913).
 
-:::caution[Not yet merged]
-This page describes the behaviour #933 brings, not the proxy on `main` today. On `main`, most
-failures answer `403`, either with no body or with the Java exception text as the body. A missing
-`Proxy-Authorization` header is Spring's `400` on every file endpoint except the upload notify,
-which answers `401`. The statuses on the [upload](../../architecture/upload/) and
-[export and download](../../architecture/export-download/) pages describe `main`.
+:::caution[Other pages still show the old statuses]
+#933 is merged, but the statuses on the [upload](../../architecture/upload/) and
+[export and download](../../architecture/export-download/) pages describe the proxy before it,
+where most failures answered `403`, either with no body or with the Java exception text as the
+body. Where they disagree with this page, this page is right.
 :::
 
 ## The problem document
 
 Every failure is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem document with the
-media type `application/problem+json`. It carries `title`, `status`, `detail` and `instance` (the
-request path), plus two top-level members of its own:
+media type `application/problem+json`. It carries `title`, `status` and `detail`, plus two
+top-level members of its own:
 
 - **`code`** is the stable name from the table below. A code is never renamed once released.
 - **`requestId`** is an id the proxy generates for each request. Every proxy log line for that
   request carries the same id.
 
-The proxy sets no `type`, so the member is absent, which RFC 9457 reads as `about:blank`. An
+The proxy sets no `type` and no `instance`, so both members are absent; RFC 9457 reads a missing
+`type` as `about:blank`. An
 invalid LS AAI token sent in `Proxy-Authorization` looks like this:
 
 ```text
@@ -39,7 +39,6 @@ WWW-Authenticate: Bearer error="invalid_token"
   "title": "Invalid LS AAI token",
   "status": 401,
   "detail": "The LS AAI token is invalid, expired or not issued for this service.",
-  "instance": "/files",
   "code": "ELIXIR_AAI_TOKEN_INVALID",
   "requestId": "6f1d2c3a-8b4e-4f0a-9c7d-2e5b1a0f9d84"
 }
