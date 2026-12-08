@@ -4,6 +4,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import no.elixir.fega.ltp.aspects.AuthAspect;
 import no.elixir.fega.ltp.aspects.NoEgaAuth;
@@ -24,6 +26,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
@@ -48,6 +51,9 @@ public class ProxyController {
 
   @Value("${tsd.app-out-id}")
   private String tsdAppOutId;
+
+  @Value("${tsd.file-lookup-enabled}")
+  private boolean fileLookupEnabled;
 
   @Autowired private TSDFileAPIClient tsdFileAPIClient;
 
@@ -154,11 +160,15 @@ public class ProxyController {
   /**
    * Lists uploaded files. Only the exact {@code inbox=false} reaches the outbox handler, so any
    * {@code inbox} value here other than {@code true} is refused: one that once meant the outbox
-   * ({@code 0}, {@code FALSE}, {@code no}) must not be answered with the inbox.
+   * ({@code 0}, {@code FALSE}, {@code no}) must not be answered with the inbox. With a file name,
+   * and with <code>tsd.file-lookup-enabled</code> on, answers for that one file: the list holds the
+   * file or nothing. When the lookup is off or TSD cannot answer for one file, the answer is the
+   * plain listing page, which a client searches as it would without the file name.
    *
    * @param inbox Absent or {@code true}.
    * @param page Page number.
    * @param perPage Items per page.
+   * @param fileName Name of the one file to look up.
    * @return List of uploaded files.
    * @throws IOException In case of I/O error.
    */
@@ -166,19 +176,22 @@ public class ProxyController {
   public ResponseEntity<TSDFiles> getInboxFiles(
       @RequestParam(value = "inbox", required = false) String inbox,
       @RequestParam(value = "page", defaultValue = "0") int page,
-      @RequestParam(value = "per_page", defaultValue = "50000") int perPage)
+      @RequestParam(value = "per_page", defaultValue = "50000") int perPage,
+      @RequestParam(value = "fileName", required = false) String fileName)
       throws IOException {
     if (inbox != null && !"true".equals(inbox)) {
       throw new ProxyException(ErrorCode.INVALID_REQUEST, "inbox is neither true nor false");
     }
-    return listFiles(tsdAppId, page, perPage);
+    return listFiles(tsdAppId, page, perPage, fileName);
   }
 
   /**
-   * Lists exported files, which needs no EGA credentials.
+   * Lists exported files, which needs no EGA credentials. Takes a file name as the inbox listing
+   * does.
    *
    * @param page Page number.
    * @param perPage Items per page.
+   * @param fileName Name of the one file to look up.
    * @return List of exported files.
    * @throws IOException In case of I/O error.
    */
@@ -186,14 +199,22 @@ public class ProxyController {
   @GetMapping(value = "/files", params = "inbox=false")
   public ResponseEntity<TSDFiles> getOutboxFiles(
       @RequestParam(value = "page", defaultValue = "0") int page,
-      @RequestParam(value = "per_page", defaultValue = "50000") int perPage)
+      @RequestParam(value = "per_page", defaultValue = "50000") int perPage,
+      @RequestParam(value = "fileName", required = false) String fileName)
       throws IOException {
-    return listFiles(tsdAppOutId, page, perPage);
+    return listFiles(tsdAppOutId, page, perPage, fileName);
   }
 
-  private ResponseEntity<TSDFiles> listFiles(String appId, int page, int perPage)
+  private ResponseEntity<TSDFiles> listFiles(String appId, int page, int perPage, String fileName)
       throws IOException {
-    TSDFiles tsdFiles = tsdFileAPIClient.listFiles(tsdToken(), appId, page, perPage);
+    String token = tsdToken();
+    if (fileLookupEnabled && StringUtils.hasLength(fileName)) {
+      Optional<TSDFiles> found = findFile(token, appId, fileName);
+      if (found.isPresent()) {
+        return ResponseEntity.ok(found.get());
+      }
+    }
+    TSDFiles tsdFiles = tsdFileAPIClient.listFiles(token, appId, page, perPage);
     // A user's folder exists only once a file has landed in it, the inbox with the first upload
     // and the outbox with the first export, so a 404 here means "not yet" and the client decides
     // what to make of it. See ELIXIR-NO/FEGA-Norway#913.
@@ -207,6 +228,38 @@ public class ProxyController {
     log.info(
         "Files returned: {}, page: {}, perPage: {}", tsdFiles.getFiles().size(), page, perPage);
     return ResponseEntity.ok(tsdFiles);
+  }
+
+  /**
+   * Asks TSD about one file, which spares it a listing that times out on a large inbox. TSD answers
+   * 404 for a missing folder as for a missing file; both mean the file is not there. Anything else
+   * (a name that is not a single path segment, HEAD not allowed on the backend, a reserved name, a
+   * failure) gives an empty optional, so the caller falls back to the listing.
+   */
+  private Optional<TSDFiles> findFile(String token, String appId, String fileName) {
+    try {
+      TSDFiles found = tsdFileAPIClient.findFile(token, appId, fileName);
+      HttpStatusCode status = HttpStatusCode.valueOf(found.getStatusCode());
+      if (status.is2xxSuccessful()) {
+        return Optional.of(found);
+      }
+      if (status.isSameCodeAs(HttpStatus.NOT_FOUND)) {
+        return Optional.of(noFiles());
+      }
+      log.warn("TSD lookup answered {}, falling back to the listing", found.getStatusCode());
+    } catch (IOException | IllegalArgumentException e) {
+      log.warn("TSD lookup failed, falling back to the listing", e);
+    }
+    return Optional.empty();
+  }
+
+  /** An answer of its own for "not there", so TSD's 404 does not ride inside a 200. */
+  private static TSDFiles noFiles() {
+    TSDFiles none = new TSDFiles();
+    none.setFiles(List.of());
+    none.setStatusCode(HttpStatus.OK.value());
+    none.setStatusText(HttpStatus.OK.getReasonPhrase());
+    return none;
   }
 
   /**

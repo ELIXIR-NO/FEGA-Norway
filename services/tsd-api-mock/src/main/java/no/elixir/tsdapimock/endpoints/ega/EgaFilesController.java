@@ -1,5 +1,6 @@
 package no.elixir.tsdapimock.endpoints.ega;
 
+import java.math.BigDecimal;
 import no.elixir.tsdapimock.core.exceptions.CredentialsMismatchException;
 import no.elixir.tsdapimock.core.exceptions.FileProcessingException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +48,31 @@ public class EgaFilesController {
       return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(e.getMessage());
     } catch (IllegalArgumentException e) {
       return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
+    }
+  }
+
+  /** Answers like TSD's HEAD on a file: its size and modification time, or 404. */
+  @RequestMapping(value = "/files/{fileName}", method = RequestMethod.HEAD)
+  public ResponseEntity<Void> getFileInfo(
+      @PathVariable String project,
+      @PathVariable String userName,
+      @PathVariable String fileName,
+      @RequestHeader("Authorization") String authorizationHeader) {
+    try {
+      return egaFilesService
+          .findInboxFile(authorizationHeader, project, userName, fileName)
+          .map(file ->
+              ResponseEntity.ok()
+                  .contentLength(file.length())
+                  .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                  .header(
+                      "Modified-Time", BigDecimal.valueOf(file.lastModified(), 3).toPlainString())
+                  .<Void>build())
+          .orElseGet(() -> ResponseEntity.notFound().build());
+    } catch (CredentialsMismatchException e) {
+      return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+    } catch (IllegalArgumentException e) {
+      return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
     }
   }
 

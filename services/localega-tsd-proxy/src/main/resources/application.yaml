@@ -76,6 +76,10 @@ tsd:
   project: ${TSD_PROJECT:p11}
   app-id: ${TSD_APP_ID:ega}
   app-out-id: ${TSD_APP_OUT_ID:egaout}
+  # Answer GET /files?fileName= with one HEAD to TSD instead of a listing. A 404 from that HEAD is
+  # read as "no such file", so enable it only for a backend where a HEAD on an existing file is
+  # known to answer 200. While it is off the parameter is ignored and the listing is returned.
+  file-lookup-enabled: ${TSD_FILE_LOOKUP_ENABLED:false}
   access-key: ${TSD_ACCESS_KEY}
   # Anonymized inbox prefix published in the MQ message; the filename is appended (trailing slash
   # required). SDA reconstructs the physical p11-<user>/files/ path from the message user + its own
