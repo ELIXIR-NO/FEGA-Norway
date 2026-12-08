@@ -21,6 +21,7 @@ public class CredentialsProvider {
   private final PrivateKey privateKey;
   @Getter private final PublicKey publicKey;
   @Getter private final String accessToken;
+  @Getter private final String expiredAccessToken;
   @Getter private final String visaToken;
   @Getter private final String passportJsonString;
 
@@ -31,12 +32,17 @@ public class CredentialsProvider {
     this.publicKey = readPublicKey(publicKeyFile);
 
     this.accessToken = createAccessToken(url);
+    this.expiredAccessToken = createAccessToken(url, new Date(0));
     this.visaToken = createVisaToken(url);
 
     this.passportJsonString = createPassportJsonString();
   }
 
   private String createAccessToken(String url) {
+    return createAccessToken(url, new Date(32503680000000L));
+  }
+
+  private String createAccessToken(String url, Date expiration) {
     SignatureAlgorithm alg = Jwts.SIG.RS512;
     return Jwts.builder()
         .header()
@@ -51,7 +57,7 @@ public class CredentialsProvider {
         .add("e84ce6d6-a136-4654-8128-14f034ea24f7")
         .and()
         .issuer(url)
-        .expiration(new Date(32503680000000L))
+        .expiration(expiration)
         .issuedAt(new Date())
         .id("03f5ca99-8df5-4d64-9dcb-7bf7701fe257")
         .compact();

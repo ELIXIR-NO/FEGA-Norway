@@ -1,7 +1,7 @@
 import java.util.Base64
 
 plugins {
-    id("java")
+    id("java-library")
     id("maven-publish")
     id("signing")
     id("io.freefair.lombok") version "9.8.3"
@@ -35,7 +35,7 @@ dependencies {
     implementation("com.github.ben-manes.caffeine:caffeine:3.3.1")
 
     implementation("org.slf4j:slf4j-jdk14:2.0.20")
-    implementation("io.jsonwebtoken:jjwt-api:0.13.0")
+    api("io.jsonwebtoken:jjwt-api:0.13.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     runtimeOnly("io.jsonwebtoken:jjwt-impl:0.13.0")
     runtimeOnly("io.jsonwebtoken:jjwt-jackson:0.13.0")

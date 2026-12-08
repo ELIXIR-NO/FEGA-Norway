@@ -3,13 +3,27 @@ on:
   merge_group:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
 
 jobs:
+  # Single check: run the real pipeline only for merge_group, otherwise just
+  # exit successfully without doing anything.
+  not_merge_group:
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nothing to do outside merge_group
+        run: exit 0
+
   detect:
+    if: github.event_name == 'merge_group'
     uses: ./.github/workflows/detect-changed-components.yml
 
   resolve_pr:
     name: Resolve merge group PR
+    needs: detect
     runs-on: ubuntu-latest
 
     permissions:

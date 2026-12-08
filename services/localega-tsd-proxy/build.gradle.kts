@@ -49,7 +49,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
     implementation("com.github.ben-manes.caffeine:caffeine:3.3.1")
     implementation("com.networknt:json-schema-validator:3.0.9")
-    implementation("org.graalvm.js:js:25.5.5.0.3")
+    implementation("org.graalvm.js:js:25.6.5.1")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation("org.springframework.amqp:spring-rabbit-test")
