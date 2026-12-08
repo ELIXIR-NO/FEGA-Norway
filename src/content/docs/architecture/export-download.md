@@ -47,7 +47,9 @@ as the message is published. The requester discovers completion by polling the o
 
 **Entitlement is enforced in Data-Out, not the proxy.** The visa check and the released-dataset
 check both happen after the message is consumed. A request that the requester is not entitled to
-still returns `200` from the proxy and simply never produces a file.
+still returns `200` from the proxy and simply never produces a file. The proxy's own refusals, such
+as wrong admin credentials (`401 ADMIN_AUTH_FAILED`) or a malformed body (`400 INVALID_REQUEST`),
+are listed on the [proxy error contract](../../reference/proxy-errors/) page.
 
 **`clearinghouse` is a library, not a service.** It is embedded in both the proxy and Data-Out.
 There is no network hop to it, so it will not appear in a trace or a service list.
@@ -79,7 +81,7 @@ sequenceDiagram
     participant Outbox as TSD outbox
 
     User->>LC: lega-commander download
-    LC->>Proxy: GET /files?inbox=false<br/>visa + CEGA basic auth
+    LC->>Proxy: GET /files?inbox=false<br/>visa (CEGA basic auth not checked)
     Proxy->>Outbox: list staged files
     Proxy-->>LC: file listing
 
@@ -92,6 +94,11 @@ sequenceDiagram
 
     Note over LC,User: the file is still a Crypt4GH container,<br/>decrypting it is a separate step
 ```
+
+The outbox listing and the download check only the visa. A user who has never had an export has
+no outbox folder yet, so the listing answers `404` with the code `FOLDER_NOT_FOUND` rather than an
+empty list. That is "nothing exported yet", not an outage. A file the outbox does not hold answers
+`404 FILE_NOT_FOUND`.
 
 :::caution[lega-commander does not decrypt or checksum]
 The download is a straight copy to disk. `lega-commander` performs **no** checksum verification

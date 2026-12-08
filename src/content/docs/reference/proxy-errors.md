@@ -7,14 +7,8 @@ The error contract is how `localega-tsd-proxy` tells a client what went wrong: a
 means something, and a problem document carrying a stable `code` that clients switch on instead of
 parsing message text. It is introduced by
 [ELIXIR-NO/FEGA-Norway#933](https://github.com/ELIXIR-NO/FEGA-Norway/pull/933), which implements
-parts (a) and (b) of [#913](https://github.com/ELIXIR-NO/FEGA-Norway/issues/913).
-
-:::caution[Other pages still show the old statuses]
-#933 is merged, but the statuses on the [upload](../../architecture/upload/) and
-[export and download](../../architecture/export-download/) pages describe the proxy before it,
-where most failures answered `403`, either with no body or with the Java exception text as the
-body. Where they disagree with this page, this page is right.
-:::
+parts (a) and (b) of [#913](https://github.com/ELIXIR-NO/FEGA-Norway/issues/913), and first
+released as `localega-tsd-proxy` 5.0.0.
 
 ## The problem document
 
