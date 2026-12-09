@@ -3,6 +3,7 @@ package files
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -28,6 +29,38 @@ type FileManager interface {
 
 type defaultFileManager struct {
 	client requests.Client
+}
+
+const safePerPageLimit = 500
+
+func isEmptyOrNullBody(body []byte) bool {
+	trimmed := strings.TrimSpace(string(body))
+	return trimmed == "" || trimmed == "null"
+}
+
+func parsePageFiles(body []byte) []File {
+	pageFiles := make([]File, 0)
+
+	_, vt, _, err := jsonparser.Get(body)
+	if err == nil && vt == jsonparser.Array {
+		// Case 1: proxy returns simple array [{...}, {...}]
+		jsonparser.ArrayEach(body, func(v []byte, _ jsonparser.ValueType, _ int, _ error) {
+			name, _ := jsonparser.GetString(v, "fileName")
+			size, _ := jsonparser.GetInt(v, "size")
+			date, _ := jsonparser.GetString(v, "modifiedDate")
+			pageFiles = append(pageFiles, File{name, size, date})
+		})
+		return pageFiles
+	}
+
+	// Case 2: proxy returns wrapped objects {"files":[{...}, {...}]}
+	jsonparser.ArrayEach(body, func(v []byte, _ jsonparser.ValueType, _ int, _ error) {
+		name, _ := jsonparser.GetString(v, "fileName")
+		size, _ := jsonparser.GetInt(v, "size")
+		date, _ := jsonparser.GetString(v, "modifiedDate")
+		pageFiles = append(pageFiles, File{name, size, date})
+	}, "files")
+	return pageFiles
 }
 
 // Represents an error message to handle a missing or empty folder
@@ -67,13 +100,28 @@ func (fm defaultFileManager) ListFiles(
 	}
 
 	var out []File
-	current := page
+	requestPerPage := perPage
+	requestStart := page
+	startIndexInFirstPage := 0
+
+	if fetchAll {
+		requestPerPage = safePerPageLimit
+		requestStart = 0
+		startIndexInFirstPage = 0
+	} else if perPage > safePerPageLimit {
+		requestPerPage = safePerPageLimit
+		offset := page * perPage
+		requestStart = offset / safePerPageLimit
+		startIndexInFirstPage = offset % safePerPageLimit
+	}
+
+	current := requestStart
 
 	for {
 		params := map[string]string{
 			"inbox":    strconv.FormatBool(inbox),
 			"page":     strconv.Itoa(current),
-			"per_page": strconv.Itoa(perPage),
+			"per_page": strconv.Itoa(requestPerPage),
 		}
 		resp, err := fm.client.DoRequest(
 			http.MethodGet,
@@ -90,41 +138,58 @@ func (fm defaultFileManager) ListFiles(
 		if resp.StatusCode == http.StatusForbidden {
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
-			if strings.Contains(string(body), `"tsdFiles" is null`) {
+			if strings.Contains(string(body), `"tsdFiles" is null`) || isEmptyOrNullBody(body) {
 				return nil, &FolderNotFoundError{}
 			}
-			return nil, errors.New("authentication error")
+			return nil, errors.New("authentication error -" + string(body) + "-")
 		}
+		if resp.StatusCode == http.StatusServiceUnavailable {
+			_ = resp.Body.Close()
+
+			folder := "inbox"
+			if !inbox {
+				folder = "outbox"
+			}
+
+			return nil, fmt.Errorf(
+				"%s listing failed: the TSD File API is unavailable or timed out; "+
+					"try again with a smaller --per-page value",
+				folder,
+			)
+		}
+
 		if resp.StatusCode != http.StatusOK {
-			return nil, errors.New(resp.Status)
+			_ = resp.Body.Close()
+			return nil, fmt.Errorf(
+				"%s listing failed: %s",
+				map[bool]string{true: "inbox", false: "outbox"}[inbox],
+				resp.Status,
+			)
 		}
 
 		body, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 
-		pageFiles := make([]File, 0)
+		pageFiles := parsePageFiles(body)
+		backendPageCount := len(pageFiles)
+		if startIndexInFirstPage > 0 {
+			if startIndexInFirstPage >= len(pageFiles) {
+				break
+			}
+			pageFiles = pageFiles[startIndexInFirstPage:]
+			startIndexInFirstPage = 0
+		}
 
-		_, vt, _, err := jsonparser.Get(body)
-		if err == nil && vt == jsonparser.Array {
-			// Case 1: proxy returns simple string array ["fileA", "fileB"]
-			jsonparser.ArrayEach(body, func(v []byte, _ jsonparser.ValueType, _ int, _ error) {
-				name, _ := jsonparser.GetString(v, "fileName")
-				size, _ := jsonparser.GetInt(v, "size")
-				date, _ := jsonparser.GetString(v, "modifiedDate")
-				pageFiles = append(pageFiles, File{name, size, date})
-			})
-		} else {
-			// Case 2: proxy returns wrapped objects {"files":[{...}, {...}]}
-			jsonparser.ArrayEach(body, func(v []byte, _ jsonparser.ValueType, _ int, _ error) {
-				name, _ := jsonparser.GetString(v, "fileName")
-				size, _ := jsonparser.GetInt(v, "size")
-				date, _ := jsonparser.GetString(v, "modifiedDate")
-				pageFiles = append(pageFiles, File{name, size, date})
-			}, "files")
+		if fetchAll && len(pageFiles) == 0 {
+			break
 		}
 
 		out = append(out, pageFiles...)
-		if !fetchAll || len(pageFiles) < perPage {
+		if !fetchAll && len(out) >= perPage {
+			out = out[:perPage]
+			break
+		}
+		if !fetchAll && backendPageCount < requestPerPage {
 			break
 		}
 		current++
