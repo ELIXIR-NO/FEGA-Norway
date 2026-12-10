@@ -2,6 +2,7 @@
 package files
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -91,11 +92,16 @@ func (fm defaultFileManager) ListFiles(
 		}
 
 		// Only the proxy's own code counts: a bare 404 can also be a wrong LOCAL_EGA_INSTANCE_URL or a gateway.
-		// The inbox is left out because uploads list it first, and a missing inbox must not read as their failure.
-		if !inbox && resp.StatusCode == http.StatusNotFound {
-			body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode == http.StatusNotFound {
+			body, err := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
+			if err != nil || !json.Valid(body) {
+				return nil, errors.New(resp.Status)
+			}
 			if code, _ := jsonparser.GetString(body, "code"); code == folderNotFoundCode {
+				if inbox {
+					return nil, &FolderNotFoundError{Msg: "inbox folder not found"}
+				}
 				return nil, &FolderNotFoundError{Msg: "no files have been exported to you yet"}
 			}
 			return nil, errors.New(resp.Status)
@@ -104,12 +110,11 @@ func (fm defaultFileManager) ListFiles(
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
 			if strings.Contains(string(body), `"tsdFiles" is null`) {
-				// An older proxy answers every failed listing this way, a TSD outage included, so on the
-				// outbox it stays a failure rather than reading as an empty outbox.
-				if !inbox {
-					return nil, errors.New("outbox error: no data has been staged in the outbox yet")
+				// Older proxies also return this for a TSD outage, so both listings must fail.
+				if inbox {
+					return nil, errors.New("Inbox Error: The user folder is empty or does not exist yet")
 				}
-				return nil, &FolderNotFoundError{}
+				return nil, errors.New("outbox error: no data has been staged in the outbox yet")
 			}
 			return nil, errors.New("authentication error")
 		}

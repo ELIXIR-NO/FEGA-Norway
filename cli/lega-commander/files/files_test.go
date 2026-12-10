@@ -180,13 +180,28 @@ func TestListFilesOutboxFolderNotCreatedYet(t *testing.T) {
 	}
 }
 
-func TestListFilesOutboxFailuresStayErrors(t *testing.T) {
+func TestListFilesInboxFolderNotCreatedYet(t *testing.T) {
+	fileList, err := listWith(t, true, http.StatusNotFound, folderNotFoundProblem)
+	var notFound *FolderNotFoundError
+	if fileList != nil || !errors.As(err, &notFound) || notFound.Error() != "inbox folder not found" {
+		t.Fatalf("ListFiles() = (%v, %T: %v), want nil and inbox FolderNotFoundError", fileList, err, err)
+	}
+}
+
+func TestListFilesFailuresStayErrors(t *testing.T) {
+	t.Run("inbox", func(t *testing.T) { checkListFailures(t, true) })
+	t.Run("outbox", func(t *testing.T) { checkListFailures(t, false) })
+}
+
+func checkListFailures(t *testing.T, inbox bool) {
+	t.Helper()
 	cases := []struct {
 		name   string
 		status int
 		body   string
 	}{
 		{"404 without a body", http.StatusNotFound, ""},
+		{"404 with a truncated body", http.StatusNotFound, `{"code":"FOLDER_NOT_FOUND"`},
 		{"404 from a gateway", http.StatusNotFound, "<html>404 Not Found</html>"},
 		{"404 with another code", http.StatusNotFound, `{"status":404,"code":"FILE_NOT_FOUND"}`},
 		{"404 naming the folder only in its text", http.StatusNotFound, `{"status":404,"detail":"FOLDER_NOT_FOUND"}`},
@@ -199,7 +214,7 @@ func TestListFilesOutboxFailuresStayErrors(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			fileList, err := listWith(t, false, c.status, c.body)
+			fileList, err := listWith(t, inbox, c.status, c.body)
 			if err == nil {
 				t.Fatalf("fileList: %+v (expected: an error)", fileList)
 			}
@@ -211,21 +226,5 @@ func TestListFilesOutboxFailuresStayErrors(t *testing.T) {
 				t.Error("error has no message")
 			}
 		})
-	}
-}
-
-func TestListFilesInboxFolderNotCreatedYetStaysAnError(t *testing.T) {
-	_, err := listWith(t, true, http.StatusNotFound, folderNotFoundProblem)
-	var notFound *FolderNotFoundError
-	if err == nil || errors.As(err, &notFound) {
-		t.Errorf("error: %v (expected: a plain failure)", err)
-	}
-}
-
-func TestListFilesInboxNullListingFromAnOlderProxyIsAFirstUpload(t *testing.T) {
-	_, err := listWith(t, true, http.StatusForbidden, legacyNullListing)
-	var notFound *FolderNotFoundError
-	if !errors.As(err, &notFound) {
-		t.Errorf("error: %v (expected: FolderNotFoundError)", err)
 	}
 }
