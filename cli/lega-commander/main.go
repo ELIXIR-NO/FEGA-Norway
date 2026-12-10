@@ -112,10 +112,9 @@ func main() {
 			)
 			if err != nil {
 				if _, ok := err.(*files.FolderNotFoundError); ok {
-					log.Fatal(aurora.Red("Inbox Error: The user folder is empty or does not exist yet"))
+					fmt.Println("No files found in inbox.")
+					return
 				}
-			}
-			if err != nil {
 				log.Fatal(aurora.Red(err))
 			}
 			tw := tabwriter.NewWriter(os.Stdout, 0, 0, 1, ' ', tabwriter.TabIndent)
