@@ -2,6 +2,7 @@
 package files
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -91,9 +92,24 @@ func (fm defaultFileManager) ListFiles(
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
 			if strings.Contains(string(body), `"tsdFiles" is null`) {
+				if inbox {
+					// Preserve the inbox error for backward compatibility with older proxies.
+					// They could also return this response when the TSD listing failed.
+					return nil, errors.New("Inbox Error: The user folder is empty or does not exist yet")
+				}
 				return nil, &FolderNotFoundError{}
 			}
 			return nil, errors.New("authentication error")
+		}
+		if inbox && resp.StatusCode == http.StatusNotFound {
+			body, err := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			var problem struct {
+				Code string `json:"code"`
+			}
+			if err == nil && json.Unmarshal(body, &problem) == nil && problem.Code == "FOLDER_NOT_FOUND" {
+				return nil, &FolderNotFoundError{Msg: "inbox folder not found"}
+			}
 		}
 		if resp.StatusCode != http.StatusOK {
 			return nil, errors.New(resp.Status)

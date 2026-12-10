@@ -5,16 +5,21 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 type mockClient struct {
+	listResponse *http.Response
 }
 
-func (mockClient) DoRequest(method, url string, _ io.Reader, _, params map[string]string, _, _ string) (*http.Response, error) {
+func (c mockClient) DoRequest(method, url string, _ io.Reader, _, params map[string]string, _, _ string) (*http.Response, error) {
 	// LIST  ----------------------------------------------------------------
 	if strings.HasSuffix(url, "/files") && method == http.MethodGet {
+		if c.listResponse != nil {
+			return c.listResponse, nil
+		}
 		if p := params["page"]; p == "1" {
 			var body io.ReadCloser
 			if params["inbox"] == "" || params["inbox"] == "true" {
@@ -75,6 +80,45 @@ func TestListFilesInbox(t *testing.T) {
 		t.Errorf("ModifiedDate: %s (expected: '' or 2010)", file.ModifiedDate)
 	}
 
+}
+
+func TestListFilesInboxErrors(t *testing.T) {
+	t.Setenv("CENTRAL_EGA_USERNAME", "user")
+	t.Setenv("CENTRAL_EGA_PASSWORD", "pass")
+	t.Setenv("LOCAL_EGA_INSTANCE_URL", "http://localhost/")
+	t.Setenv("ELIXIR_AAI_TOKEN", "token")
+
+	const missingFolder = `{"status":404,"code":"FOLDER_NOT_FOUND"}`
+	tests := []struct {
+		name        string
+		status      int
+		body        string
+		wantError   string
+		wantMissing bool
+	}{
+		{"missing folder", http.StatusNotFound, missingFolder, "inbox folder not found", true},
+		{"bare 404", http.StatusNotFound, "", "404 Not Found", false},
+		{"other 404 code", http.StatusNotFound, `{"code":"FILE_NOT_FOUND"}`, "404 Not Found", false},
+		{"malformed 404 body", http.StatusNotFound, `{"code":"FOLDER_NOT_FOUND"`, "404 Not Found", false},
+		{"unauthorized", http.StatusUnauthorized, missingFolder, "401 Unauthorized", false},
+		{"forbidden", http.StatusForbidden, missingFolder, "authentication error", false},
+		{"upstream failure", http.StatusBadGateway, missingFolder, "502 Bad Gateway", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := mockClient{listResponse: &http.Response{
+				StatusCode: tt.status,
+				Status:     strconv.Itoa(tt.status) + " " + http.StatusText(tt.status),
+				Body:       io.NopCloser(strings.NewReader(tt.body)),
+			}}
+			fileManager := defaultFileManager{client: client}
+			fileList, err := fileManager.ListFiles(true, 0, 50000, false)
+			_, missing := err.(*FolderNotFoundError)
+			if fileList != nil || err == nil || err.Error() != tt.wantError || missing != tt.wantMissing {
+				t.Fatalf("ListFiles() = (%v, %T: %v), want nil and %q (missing folder: %t)", fileList, err, err, tt.wantError, tt.wantMissing)
+			}
+		})
+	}
 }
 
 func TestListFilesOutbox(t *testing.T) {
