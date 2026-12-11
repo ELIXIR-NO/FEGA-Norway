@@ -54,7 +54,7 @@ jobs:
               echo "pr_number=$pr_number" >> "$GITHUB_OUTPUT"
           
 
-  check_publish:
+  publish_dry_run:
     needs:
       - detect
       - resolve_pr
@@ -176,3 +176,19 @@ jobs:
           ./gradlew ${{ env.component_path }}:generateChangelog \
             -Pversion=v1.0.0 \
             -PprTitle="pre-release-check"
+
+  # Required status check on main. The matrix legs above report as
+  # "publish_dry_run (<component>)", so branch protection needs one job that
+  # always reports under this exact name, also on pull_request, where
+  # everything it needs is skipped.
+  check_publish:
+    if: always()
+    needs:
+      - detect
+      - resolve_pr
+      - publish_dry_run
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if a needed job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
