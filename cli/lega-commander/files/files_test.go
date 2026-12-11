@@ -1,6 +1,7 @@
 package files
 
 import (
+	"errors"
 	"github.com/ELIXIR-NO/FEGA-Norway/cli/lega-commander/requests"
 	"io"
 	"net/http"
@@ -129,5 +130,102 @@ func TestDeleteInboxFile500(t *testing.T) {
 	err = fileManager.DeleteFile("12")
 	if err == nil {
 		t.Error(err)
+	}
+}
+
+type staticClient struct {
+	status int
+	body   string
+}
+
+func (c staticClient) DoRequest(_, _ string, _ io.Reader, _, _ map[string]string, _, _ string) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: c.status,
+		Status:     http.StatusText(c.status),
+		Body:       io.NopCloser(strings.NewReader(c.body)),
+	}, nil
+}
+
+func listWith(t *testing.T, inbox bool, status int, body string) (*[]File, error) {
+	t.Helper()
+	t.Setenv("CENTRAL_EGA_USERNAME", "user")
+	t.Setenv("CENTRAL_EGA_PASSWORD", "pass")
+	t.Setenv("LOCAL_EGA_INSTANCE_URL", "http://localhost/")
+	t.Setenv("ELIXIR_AAI_TOKEN", "token")
+	var client requests.Client = staticClient{status: status, body: body}
+	fileManager, err := NewFileManager(&client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fileManager.ListFiles(inbox, 0, 100, false)
+}
+
+const folderNotFoundProblem = `{"title":"Folder not found","status":404,` +
+	`"detail":"The folder does not exist yet: no file has been placed in it.","code":"FOLDER_NOT_FOUND","requestId":"r1"}`
+
+// legacyNullListing is how a proxy before the error codes answers any failed listing.
+const legacyNullListing = `Cannot invoke "java.util.List.size()" because "tsdFiles" is null`
+
+func TestListFilesOutboxFolderNotCreatedYet(t *testing.T) {
+	fileList, err := listWith(t, false, http.StatusNotFound, folderNotFoundProblem)
+	var notFound *FolderNotFoundError
+	if !errors.As(err, &notFound) {
+		t.Fatalf("error: %v (expected: FolderNotFoundError)", err)
+	}
+	if fileList != nil {
+		t.Errorf("fileList: %+v (expected: nil)", fileList)
+	}
+	if notFound.Error() != "no files have been exported to you yet" {
+		t.Errorf("message: %q", notFound.Error())
+	}
+}
+
+func TestListFilesOutboxFailuresStayErrors(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"404 without a body", http.StatusNotFound, ""},
+		{"404 from a gateway", http.StatusNotFound, "<html>404 Not Found</html>"},
+		{"404 with another code", http.StatusNotFound, `{"status":404,"code":"FILE_NOT_FOUND"}`},
+		{"404 naming the folder only in its text", http.StatusNotFound, `{"status":404,"detail":"FOLDER_NOT_FOUND"}`},
+		{"401", http.StatusUnauthorized, `{"status":401,"code":"ELIXIR_AAI_TOKEN_INVALID"}`},
+		{"403 without a body", http.StatusForbidden, ""},
+		{"403 carrying the folder code", http.StatusForbidden, `{"status":403,"code":"FOLDER_NOT_FOUND"}`},
+		{"403 from an older proxy with a null listing", http.StatusForbidden, legacyNullListing},
+		{"500", http.StatusInternalServerError, ""},
+		{"502", http.StatusBadGateway, `{"status":502,"code":"UPSTREAM_FAILED"}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fileList, err := listWith(t, false, c.status, c.body)
+			if err == nil {
+				t.Fatalf("fileList: %+v (expected: an error)", fileList)
+			}
+			var notFound *FolderNotFoundError
+			if errors.As(err, &notFound) {
+				t.Errorf("error: FolderNotFoundError (expected: a failure)")
+			}
+			if err.Error() == "" {
+				t.Error("error has no message")
+			}
+		})
+	}
+}
+
+func TestListFilesInboxFolderNotCreatedYetStaysAnError(t *testing.T) {
+	_, err := listWith(t, true, http.StatusNotFound, folderNotFoundProblem)
+	var notFound *FolderNotFoundError
+	if err == nil || errors.As(err, &notFound) {
+		t.Errorf("error: %v (expected: a plain failure)", err)
+	}
+}
+
+func TestListFilesInboxNullListingFromAnOlderProxyIsAFirstUpload(t *testing.T) {
+	_, err := listWith(t, true, http.StatusForbidden, legacyNullListing)
+	var notFound *FolderNotFoundError
+	if !errors.As(err, &notFound) {
+		t.Errorf("error: %v (expected: FolderNotFoundError)", err)
 	}
 }

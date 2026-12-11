@@ -30,6 +30,9 @@ type defaultFileManager struct {
 	client requests.Client
 }
 
+// folderNotFoundCode is the problem+json code the proxy answers with when TSD has not created the user's folder yet.
+const folderNotFoundCode = "FOLDER_NOT_FOUND"
+
 // Represents an error message to handle a missing or empty folder
 type FolderNotFoundError struct {
 	Msg string
@@ -87,10 +90,25 @@ func (fm defaultFileManager) ListFiles(
 			return nil, err
 		}
 
+		// Only the proxy's own code counts: a bare 404 can also be a wrong LOCAL_EGA_INSTANCE_URL or a gateway.
+		// The inbox is left out because uploads list it first, and a missing inbox must not read as their failure.
+		if !inbox && resp.StatusCode == http.StatusNotFound {
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if code, _ := jsonparser.GetString(body, "code"); code == folderNotFoundCode {
+				return nil, &FolderNotFoundError{Msg: "no files have been exported to you yet"}
+			}
+			return nil, errors.New(resp.Status)
+		}
 		if resp.StatusCode == http.StatusForbidden {
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
 			if strings.Contains(string(body), `"tsdFiles" is null`) {
+				// An older proxy answers every failed listing this way, a TSD outage included, so on the
+				// outbox it stays a failure rather than reading as an empty outbox.
+				if !inbox {
+					return nil, errors.New("outbox error: no data has been staged in the outbox yet")
+				}
 				return nil, &FolderNotFoundError{}
 			}
 			return nil, errors.New("authentication error")
