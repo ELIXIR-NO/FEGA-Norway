@@ -29,25 +29,26 @@ const (
 	resumablesCommand = "resumables"
 	uploadCommand     = "upload"
 	downloadCommand   = "download"
+	maxPerPage        = 10000
 )
 
 var inboxOptions struct {
 	List    bool   `short:"l" long:"list" description:"Lists uploaded files"`
 	Delete  string `short:"d" long:"delete" description:"Deletes uploaded file by name"`
-	PerPage int    `short:"p" long:"per-page" default:"100"  description:"Items per page (max 50000)"`
+	PerPage int    `short:"p" long:"per-page" default:"1000"  description:"Items per page (default 1000, max 10000)"`
 	// Pagination note: --page is user-facing and 1-based (page=1 is the first page).
 	// Internally we convert to 0-based before calling the proxy/TSD API.
 	Page int  `long:"page"             default:"1"    description:"Page number"`
-	All  bool `long:"all"                          description:"Fetch *every* page. Ignores --page."`
+	All  bool `long:"all"                          description:"Fetch *every* page. Ignores --page and --per-page."`
 }
 
 var inboxOptionsParser = flags.NewParser(&inboxOptions, flags.None)
 
 var outboxOptions struct {
 	List    bool `short:"l" long:"list" description:"Lists exported files"`
-	PerPage int  `short:"p" long:"per-page" default:"100"  description:"Items per page (max 50000)"`
+	PerPage int  `short:"p" long:"per-page" default:"1000"  description:"Items per page (default 1000, max 10000)"`
 	Page    int  `long:"page"             default:"1"    description:"Page number"`
-	All     bool `long:"all"                          description:"Fetch *every* page. Ignores --page."`
+	All     bool `long:"all"                          description:"Fetch *every* page. Ignores --page and --per-page."`
 }
 
 var outboxOptionsParser = flags.NewParser(&outboxOptions, flags.None)
@@ -103,6 +104,9 @@ func main() {
 			log.Fatal(aurora.Red(err))
 		}
 		if inboxOptions.List {
+			if inboxOptions.PerPage < 1 || inboxOptions.PerPage > maxPerPage {
+				log.Fatal(aurora.Red("Invalid --per-page value. Must be between 1 and 10000"))
+			}
 			fileList, err := fileManager.ListFiles(
 				true,
 				// Convert user-facing 1-based page to backend 0-based index.
@@ -113,6 +117,9 @@ func main() {
 			if err != nil {
 				if _, ok := err.(*files.FolderNotFoundError); ok {
 					log.Fatal(aurora.Red("Inbox Error: The user folder is empty or does not exist yet"))
+				}
+				if _, ok := err.(*files.PageNotFoundError); ok {
+					log.Fatal(aurora.Red("Inbox Error: The requested page does not exist"))
 				}
 			}
 			if err != nil {
@@ -141,6 +148,7 @@ func main() {
 			if err != nil {
 				log.Fatal(aurora.Red(err))
 			}
+			fmt.Println(aurora.Blue("Total files: " + strconv.Itoa(len(*fileList))))
 		} else if inboxOptions.Delete != "" {
 			err = fileManager.DeleteFile(inboxOptions.Delete)
 			if err != nil {
@@ -157,6 +165,9 @@ func main() {
 			log.Fatal(aurora.Red(err))
 		}
 		if outboxOptions.List {
+			if outboxOptions.PerPage < 1 || outboxOptions.PerPage > maxPerPage {
+				log.Fatal(aurora.Red("Invalid --per-page value. Must be between 1 and 10000"))
+			}
 			fileList, err := fileManager.ListFiles(
 				false,
 				// Convert user-facing 1-based page to backend 0-based index
@@ -167,6 +178,9 @@ func main() {
 			if err != nil {
 				if _, ok := err.(*files.FolderNotFoundError); ok {
 					log.Fatal(aurora.Red("Outbox Error: No data has been staged in the outbox yet"))
+				}
+				if _, ok := err.(*files.PageNotFoundError); ok {
+					log.Fatal(aurora.Red("Outbox Error: The requested page does not exist"))
 				}
 			}
 			if err != nil {
@@ -194,6 +208,7 @@ func main() {
 			if err != nil {
 				log.Fatal(aurora.Red(err))
 			}
+			fmt.Println(aurora.Blue("Total files: " + strconv.Itoa(len(*fileList))))
 		} else {
 			log.Fatal(aurora.Red("none of the flags are selected"))
 		}
@@ -265,7 +280,7 @@ func main() {
 		}
 		if downloadingOptions.FileName == "" {
 			fmt.Println(aurora.Blue("File to export is not specified. Downloading the whole outbox folder."))
-			fileList, err := fileManager.ListFiles(false, 0, 50000, true)
+			fileList, err := fileManager.ListFiles(false, 0, maxPerPage, true)
 			if err != nil {
 				log.Fatal(aurora.Red(err))
 			}

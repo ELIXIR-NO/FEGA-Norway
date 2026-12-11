@@ -196,7 +196,7 @@ func (s defaultStreamer) uploadFile(file *os.File, stat os.FileInfo, uploadID *s
 		filesList, err := s.fileManager.ListFiles(
 			true,
 			0,
-			50000,
+			10000,
 			true,
 		)
 		if err != nil {
@@ -337,7 +337,7 @@ func (s defaultStreamer) Download(fileName string, straight bool) error {
 	filesList, err := s.fileManager.ListFiles(
 		false,
 		0,
-		50000,
+		10000,
 		true,
 	)
 	if err != nil {
@@ -462,7 +462,7 @@ func (s *defaultStreamer) uploadFileWithoutProxy(file *os.File, stat os.FileInfo
 		filesList, err := s.fileManager.ListFiles(
 			true,
 			0,
-			50000,
+			10000,
 			true,
 		)
 		if err != nil {

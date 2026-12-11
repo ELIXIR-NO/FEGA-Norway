@@ -108,10 +108,16 @@ lega-commander [inbox | outbox | resumables | upload | download] <args>
 
  inbox:
   -l, --list    Lists uploaded files
+  -p, --per-page=  Items per page (max 10000, default 1000)
+  --all         Fetch every page (ignores --page and --per-page)
   -d, --delete= Deletes uploaded file by name
+                Listing output also prints "Total files: <count>"
 
  outbox:
   -l, --list  Lists exported files
+  -p, --per-page=  Items per page (max 10000, default 1000)
+  --all       Fetch every page (ignores --page and --per-page)
+              Listing output also prints "Total files: <count>"
 
  resumables:
   -l, --list    Lists resumable uploads

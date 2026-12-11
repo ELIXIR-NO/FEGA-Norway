@@ -30,6 +30,8 @@ type defaultFileManager struct {
 	client requests.Client
 }
 
+const fetchAllPerPage = 10000
+
 // Represents an error message to handle a missing or empty folder
 type FolderNotFoundError struct {
 	Msg string
@@ -37,6 +39,16 @@ type FolderNotFoundError struct {
 
 // Returns the error message in FolderNotFoundError.
 func (e *FolderNotFoundError) Error() string {
+	return e.Msg
+}
+
+// Represents an error message to handle a non-existing page.
+type PageNotFoundError struct {
+	Msg string
+}
+
+// Returns the error message in PageNotFoundError.
+func (e *PageNotFoundError) Error() string {
 	return e.Msg
 }
 
@@ -68,6 +80,10 @@ func (fm defaultFileManager) ListFiles(
 
 	var out []File
 	current := page
+	if fetchAll {
+		current = 0
+		perPage = fetchAllPerPage
+	}
 
 	for {
 		params := map[string]string{
@@ -90,8 +106,19 @@ func (fm defaultFileManager) ListFiles(
 		if resp.StatusCode == http.StatusForbidden {
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
-			if strings.Contains(string(body), `"tsdFiles" is null`) {
+			bodyString := strings.ToLower(string(body))
+			if strings.TrimSpace(bodyString) == "" {
+				return nil, errors.New("page does not exist")
+			}
+			if strings.Contains(bodyString, `"tsdfiles" is null`) {
 				return nil, &FolderNotFoundError{}
+			}
+			if strings.Contains(bodyString, "page") &&
+				(strings.Contains(bodyString, "not exist") || strings.Contains(bodyString, "not found")) {
+				if fetchAll {
+					break
+				}
+				return &out, nil
 			}
 			return nil, errors.New("authentication error")
 		}
@@ -124,7 +151,10 @@ func (fm defaultFileManager) ListFiles(
 		}
 
 		out = append(out, pageFiles...)
-		if !fetchAll || len(pageFiles) < perPage {
+		if !fetchAll {
+			break
+		}
+		if len(pageFiles) == 0 {
 			break
 		}
 		current++
