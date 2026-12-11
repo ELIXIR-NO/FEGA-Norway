@@ -10,12 +10,36 @@ import (
 )
 
 type mockClient struct {
+	calls []map[string]string
 }
 
-func (mockClient) DoRequest(method, url string, _ io.Reader, _, params map[string]string, _, _ string) (*http.Response, error) {
+func (m *mockClient) DoRequest(method, url string, _ io.Reader, _, params map[string]string, _, _ string) (*http.Response, error) {
+	paramsCopy := map[string]string{}
+	for k, v := range params {
+		paramsCopy[k] = v
+	}
+	m.calls = append(m.calls, paramsCopy)
+
 	// LIST  ----------------------------------------------------------------
 	if strings.HasSuffix(url, "/files") && method == http.MethodGet {
+		if p := params["page"]; p == "2" {
+			body := io.NopCloser(strings.NewReader(`{"message":"page does not exist"}`))
+			return &http.Response{StatusCode: http.StatusForbidden, Body: body}, nil
+		}
+		if p := params["page"]; p == "0" {
+			var body io.ReadCloser
+			if params["inbox"] == "" || params["inbox"] == "true" {
+				body = io.NopCloser(strings.NewReader(`{"files":[{"fileName":"test.enc","size":100,"modifiedDate":"2010"}]}`))
+			} else {
+				body = io.NopCloser(strings.NewReader(`{"files":[{"fileName":"test2.enc","size":100,"modifiedDate":"2010"}]}`))
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+		}
 		if p := params["page"]; p == "1" {
+			if params["per_page"] == "10000" {
+				body := io.NopCloser(strings.NewReader(`{"files":[]}`))
+				return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+			}
 			var body io.ReadCloser
 			if params["inbox"] == "" || params["inbox"] == "true" {
 				body = io.NopCloser(strings.NewReader(`{"files":[{"fileName":"test.enc","size":100,"modifiedDate":"2010"}]}`))
@@ -51,7 +75,8 @@ func TestListFilesInbox(t *testing.T) {
 	_ = os.Setenv("CENTRAL_EGA_PASSWORD", "pass")
 	_ = os.Setenv("LOCAL_EGA_INSTANCE_URL", "http://localhost/")
 	_ = os.Setenv("ELIXIR_AAI_TOKEN", "token")
-	var client requests.Client = mockClient{}
+	mock := &mockClient{}
+	var client requests.Client = mock
 	fileManager, err := NewFileManager(&client)
 	if err != nil {
 		t.Error(err)
@@ -74,6 +99,15 @@ func TestListFilesInbox(t *testing.T) {
 	if file.ModifiedDate != "" && file.ModifiedDate != "2010" {
 		t.Errorf("ModifiedDate: %s (expected: '' or 2010)", file.ModifiedDate)
 	}
+	if len(mock.calls) < 1 {
+		t.Fatal("expected at least one API call")
+	}
+	if mock.calls[0]["page"] != "0" {
+		t.Errorf("page in first call: %s (expected: 0)", mock.calls[0]["page"])
+	}
+	if mock.calls[0]["per_page"] != "10000" {
+		t.Errorf("per_page in first call: %s (expected: 10000)", mock.calls[0]["per_page"])
+	}
 
 }
 
@@ -82,7 +116,8 @@ func TestListFilesOutbox(t *testing.T) {
 	_ = os.Setenv("CENTRAL_EGA_PASSWORD", "pass")
 	_ = os.Setenv("LOCAL_EGA_INSTANCE_URL", "http://localhost/")
 	_ = os.Setenv("ELIXIR_AAI_TOKEN", "token")
-	var client requests.Client = mockClient{}
+	mock := &mockClient{}
+	var client requests.Client = mock
 	fileManager, err := NewFileManager(&client)
 	if err != nil {
 		t.Error(err)
@@ -98,6 +133,15 @@ func TestListFilesOutbox(t *testing.T) {
 	if file.FileName != "test2.enc" || file.Size != 100 || file.ModifiedDate != "2010" {
 		t.Errorf("File: %+v (expected: test2.enc, 100, 2010)", file)
 	}
+	if len(mock.calls) != 1 {
+		t.Fatalf("calls: %d (expected: 1)", len(mock.calls))
+	}
+	if mock.calls[0]["page"] != "1" {
+		t.Errorf("page in first call: %s (expected: 1)", mock.calls[0]["page"])
+	}
+	if mock.calls[0]["per_page"] != "50000" {
+		t.Errorf("per_page in first call: %s (expected: 50000)", mock.calls[0]["per_page"])
+	}
 }
 
 func TestDeleteInboxFile200(t *testing.T) {
@@ -105,7 +149,7 @@ func TestDeleteInboxFile200(t *testing.T) {
 	_ = os.Setenv("CENTRAL_EGA_PASSWORD", "pass")
 	_ = os.Setenv("LOCAL_EGA_INSTANCE_URL", "http://localhost/")
 	_ = os.Setenv("ELIXIR_AAI_TOKEN", "token")
-	var client requests.Client = mockClient{}
+	var client requests.Client = &mockClient{}
 	fileManager, err := NewFileManager(&client)
 	if err != nil {
 		t.Error(err)
@@ -121,7 +165,7 @@ func TestDeleteInboxFile500(t *testing.T) {
 	_ = os.Setenv("CENTRAL_EGA_PASSWORD", "pass")
 	_ = os.Setenv("LOCAL_EGA_INSTANCE_URL", "http://localhost/")
 	_ = os.Setenv("ELIXIR_AAI_TOKEN", "token")
-	var client requests.Client = mockClient{}
+	var client requests.Client = &mockClient{}
 	fileManager, err := NewFileManager(&client)
 	if err != nil {
 		t.Error(err)
@@ -129,5 +173,27 @@ func TestDeleteInboxFile500(t *testing.T) {
 	err = fileManager.DeleteFile("12")
 	if err == nil {
 		t.Error(err)
+	}
+}
+
+func TestListFilesPageNotFound(t *testing.T) {
+	_ = os.Setenv("CENTRAL_EGA_USERNAME", "user")
+	_ = os.Setenv("CENTRAL_EGA_PASSWORD", "pass")
+	_ = os.Setenv("LOCAL_EGA_INSTANCE_URL", "http://localhost/")
+	_ = os.Setenv("ELIXIR_AAI_TOKEN", "token")
+	var client requests.Client = &mockClient{}
+	fileManager, err := NewFileManager(&client)
+	if err != nil {
+		t.Error(err)
+	}
+	fileList, err := fileManager.ListFiles(true, 2, 1000, false)
+	if err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+	if fileList == nil {
+		t.Fatal("expected non-nil file list")
+	}
+	if len(*fileList) != 0 {
+		t.Fatalf("expected empty file list, got %d item(s)", len(*fileList))
 	}
 }
