@@ -112,7 +112,8 @@ func main() {
 			if !inboxOptions.All && inboxOptions.Page < 1 {
 				log.Fatal(aurora.Red("--page must be greater than or equal to 1"))
 			}
-			perPageProvided := perPageFlagProvided(args[2:])
+			perPageOption := inboxOptionsParser.FindOptionByLongName("per-page")
+			perPageProvided := perPageOption.IsSet() && !perPageOption.IsSetDefault()
 			if inboxOptions.All {
 				perPage := 100
 				if perPageProvided {
