@@ -448,17 +448,18 @@ func listFilesInteractively(fileManager files.FileManager, inbox bool, startPage
 
 		displayed += len(*fileList)
 		if len(*fileList) < perPage {
-			fmt.Println(aurora.Blue("Total files: " + strconv.Itoa(displayed)))
+			fmt.Println(aurora.White("Total files: " + strconv.Itoa(displayed)))
 			return nil
 		}
 
-		fmt.Print(aurora.Blue("Press Enter to show next " + strconv.Itoa(perPage) + " files (q + Enter to stop): "))
+		fmt.Println(aurora.White("Currently displayed files : " + strconv.Itoa(displayed)))
+		fmt.Print(aurora.White("Press Enter to show next " + strconv.Itoa(perPage) + " files (q + Enter to stop): "))
 		input, err := reader.ReadString('\n')
 		if err != nil {
 			return err
 		}
 		if strings.EqualFold(strings.TrimSpace(input), "q") {
-			fmt.Println(aurora.Blue("Displayed files: " + strconv.Itoa(displayed)))
+			fmt.Println(aurora.White("Currently displayed files : " + strconv.Itoa(displayed)))
 			return nil
 		}
 		page++
