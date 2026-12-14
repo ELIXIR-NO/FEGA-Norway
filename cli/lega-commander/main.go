@@ -106,7 +106,7 @@ func main() {
 			log.Fatal(aurora.Red(err))
 		}
 		if inboxOptions.List {
-			if inboxOptions.PerPage > maxPerPageLimit {
+			if !inboxOptions.All && inboxOptions.PerPage > maxPerPageLimit {
 				log.Fatal(aurora.Red(fmt.Sprintf("--per-page cannot be greater than %d", maxPerPageLimit)))
 			}
 			if !inboxOptions.All && inboxOptions.Page < 1 {
@@ -193,7 +193,7 @@ func main() {
 			log.Fatal(aurora.Red(err))
 		}
 		if outboxOptions.List {
-			if outboxOptions.PerPage > maxPerPageLimit {
+			if !outboxOptions.All && outboxOptions.PerPage > maxPerPageLimit {
 				log.Fatal(aurora.Red(fmt.Sprintf("--per-page cannot be greater than %d", maxPerPageLimit)))
 			}
 			if !outboxOptions.All && outboxOptions.Page < 1 {
