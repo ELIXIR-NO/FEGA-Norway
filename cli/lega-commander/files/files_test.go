@@ -2,12 +2,13 @@ package files
 
 import (
 	"errors"
-	"github.com/ELIXIR-NO/FEGA-Norway/cli/lega-commander/requests"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/ELIXIR-NO/FEGA-Norway/cli/lega-commander/requests"
 )
 
 type mockClient struct {
@@ -57,7 +58,7 @@ func TestListFilesInbox(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	fileList, err := fileManager.ListFiles(true, 1, 50000, true)
+	fileList, err := fileManager.ListFiles(true, 1, 10000, true)
 	if err != nil {
 		t.Error(err)
 	}
@@ -88,7 +89,7 @@ func TestListFilesOutbox(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	fileList, err := fileManager.ListFiles(false, 1, 50000, false)
+	fileList, err := fileManager.ListFiles(false, 1, 10000, false)
 	if err != nil {
 		t.Error(err)
 	}

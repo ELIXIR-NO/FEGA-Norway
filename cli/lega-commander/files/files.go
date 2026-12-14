@@ -4,6 +4,7 @@ package files
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -33,8 +34,12 @@ type defaultFileManager struct {
 	client requests.Client
 }
 
-// folderNotFoundCode is the problem+json code the proxy answers with when TSD has not created the user's folder yet.
-const folderNotFoundCode = "FOLDER_NOT_FOUND"
+const (
+	// folderNotFoundCode is the problem+json code the proxy answers with when TSD has not created the user's folder yet.
+	folderNotFoundCode  = "FOLDER_NOT_FOUND"
+	defaultPerPageLimit = 1000
+	maxPerPageLimit     = 10000
+)
 
 // Represents an error message to handle a missing or empty folder
 type FolderNotFoundError struct {
@@ -104,13 +109,20 @@ func (fm defaultFileManager) listFiles(
 	}
 
 	var out []File
+	requestPerPage := perPage
 	current := page
+	if requestPerPage <= 0 {
+		requestPerPage = defaultPerPageLimit
+	}
+	if requestPerPage > maxPerPageLimit {
+		return nil, fmt.Errorf("per-page cannot be greater than %d", maxPerPageLimit)
+	}
 
 	for {
 		params := map[string]string{
 			"inbox":    strconv.FormatBool(inbox),
 			"page":     strconv.Itoa(current),
-			"per_page": strconv.Itoa(perPage),
+			"per_page": strconv.Itoa(requestPerPage),
 		}
 		if fileName != "" {
 			params["fileName"] = fileName
@@ -183,7 +195,7 @@ func (fm defaultFileManager) listFiles(
 		}
 
 		out = append(out, pageFiles...)
-		if !fetchAll || len(pageFiles) < perPage {
+		if !fetchAll || len(pageFiles) < requestPerPage {
 			break
 		}
 		current++

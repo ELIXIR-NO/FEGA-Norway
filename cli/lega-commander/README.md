@@ -157,6 +157,11 @@ lega-commander upload -f /path/to/a/c4gh/file/sample-c4gh-file.c4gh --no-duplica
 ```
 Be aware that existing files with the same name may be overwritten if the duplicate check is skipped.
 
+### Inbox/outbox pagination
+
+For `inbox --list` and `outbox --list`, `--per-page` defaults to `1000`.
+The maximum accepted value is `10000`; larger values are rejected with an error message.
+
 ### Downloading the outbox
 
 Run `lega-commander download` in the directory where you want to save the files. It downloads the whole outbox through the FEGA proxy. Add `--direct` to fetch the file contents directly from TSD. In either mode, use `--file=NAME` to select a single file.
