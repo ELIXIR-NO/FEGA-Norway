@@ -413,7 +413,11 @@ func listFilesInteractively(fileManager files.FileManager, inbox bool, startPage
 	page := startPage
 	displayed := 0
 	seen := map[string]struct{}{}
-	reader := bufio.NewReader(os.Stdin)
+	promptForNextPage := shouldPromptForNextPage()
+	var reader *bufio.Reader
+	if promptForNextPage {
+		reader = bufio.NewReader(os.Stdin)
+	}
 
 	for {
 		fileList, err := fileManager.ListFiles(inbox, page, perPage, false)
@@ -469,6 +473,11 @@ func listFilesInteractively(fileManager files.FileManager, inbox bool, startPage
 			return nil
 		}
 
+		if !promptForNextPage {
+			page++
+			continue
+		}
+
 		fmt.Println(aurora.White("Currently displayed files : " + strconv.Itoa(displayed)))
 		fmt.Print(aurora.White("Press Enter to show next " + strconv.Itoa(perPage) + " files (q + Enter to stop): "))
 		input, err := reader.ReadString('\n')
@@ -481,4 +490,12 @@ func listFilesInteractively(fileManager files.FileManager, inbox bool, startPage
 		}
 		page++
 	}
+}
+
+func shouldPromptForNextPage() bool {
+	info, err := os.Stdin.Stat()
+	if err != nil {
+		return false
+	}
+	return (info.Mode() & os.ModeCharDevice) != 0
 }
