@@ -24,9 +24,9 @@ sequenceDiagram
 
     loop each chunk
         LC->>Proxy: PATCH chunk<br/>Proxy-Authorization: Bearer visa<br/>Authorization: Basic CEGA
-        Proxy->>Proxy: verify visa signature + expiry,<br/>and CEGA credentials
+        Proxy->>Proxy: verify visa signature + expiry,<br/>then CEGA credentials
         alt credentials bad
-            Proxy-->>LC: 403 (401 if token missing)
+            Proxy-->>LC: 401 + problem document
         else ok
             Proxy->>TSD: forward chunk
             TSD->>Inbox: append
@@ -47,7 +47,12 @@ sequenceDiagram
 `Authorization: Basic` header. Both are enforced. Diagrams that show only the visa are
 incomplete, and a request carrying just the visa will not upload.
 
-A bad or forged token is rejected with `403`; a **missing** token gives `401`.
+Every credential failure answers `401` with a problem document carrying a stable `code`: a
+missing header is `MISSING_CREDENTIALS`, a bad, expired or forged token `ELIXIR_AAI_TOKEN_INVALID`,
+and wrong CEGA credentials `EGA_AUTH_FAILED`. The token is checked first. Before proxy 5.0.0
+([#933](https://github.com/ELIXIR-NO/FEGA-Norway/pull/933)) most of these were a bare `403`. The
+full list, including the upload's own failures, is on the
+[proxy error contract](../../reference/proxy-errors/) page.
 
 **There is no upload session handshake.** The first `PATCH` both carries the first chunk and
 initialises the resumable upload on the TSD side, returning the upload id. There is no separate
