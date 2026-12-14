@@ -327,7 +327,7 @@ func (s defaultStreamer) Download(fileName string, straight bool) error {
 	filesList, err := s.fileManager.ListFiles(
 		false,
 		0,
-		50000,
+		10000,
 		true,
 	)
 	if err != nil {
