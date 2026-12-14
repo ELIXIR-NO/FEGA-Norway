@@ -100,6 +100,13 @@ omission. The outbox listing matches `inbox=false` exactly. The inbox listing ta
 or no `inbox` at all, and refuses any other value with `INVALID_REQUEST`, so `0`, `FALSE` or `no`
 never return the inbox to a client that meant the outbox.
 
+The inbox listing also takes `fileName`. With `TSD_FILE_LOOKUP_ENABLED=true` the proxy asks TSD
+about that one file instead of listing the whole folder, and answers with a list holding the file or
+nothing, so an inbox folder that does not exist yet gives the empty list, not `FOLDER_NOT_FOUND`.
+When the setting is off, which is the default, or TSD cannot answer for a single file, the parameter
+is ignored and the plain listing page comes back, so a client still searches it by name. The outbox
+listing has no `fileName`.
+
 `/export/gdi` takes the LS AAI token in its JSON body, not in a header, which is why its
 `ELIXIR_AAI_TOKEN_INVALID` carries no challenge.
 
