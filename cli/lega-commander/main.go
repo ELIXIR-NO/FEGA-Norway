@@ -412,6 +412,7 @@ func perPageFlagProvided(commandArgs []string) bool {
 func listFilesInteractively(fileManager files.FileManager, inbox bool, startPage, perPage int) error {
 	page := startPage
 	displayed := 0
+	seen := map[string]struct{}{}
 	reader := bufio.NewReader(os.Stdin)
 
 	for {
@@ -420,7 +421,22 @@ func listFilesInteractively(fileManager files.FileManager, inbox bool, startPage
 			return err
 		}
 
-		if len(*fileList) == 0 {
+		responsePageSize := len(*fileList)
+		if responsePageSize == 0 {
+			fmt.Println(aurora.Blue("Total files: " + strconv.Itoa(displayed)))
+			return nil
+		}
+
+		newFiles := make([]files.File, 0, responsePageSize)
+		for _, file := range *fileList {
+			if _, exists := seen[file.FileName]; exists {
+				continue
+			}
+			seen[file.FileName] = struct{}{}
+			newFiles = append(newFiles, file)
+		}
+		if len(newFiles) == 0 {
+			fmt.Println(aurora.White("No new files found in the next page. Stopping to avoid repeated pages."))
 			fmt.Println(aurora.Blue("Total files: " + strconv.Itoa(displayed)))
 			return nil
 		}
@@ -430,7 +446,7 @@ func listFilesInteractively(fileManager files.FileManager, inbox bool, startPage
 		if err != nil {
 			return err
 		}
-		for _, file := range *fileList {
+		for _, file := range newFiles {
 			_, err = fmt.Fprintln(
 				tw,
 				aurora.Blue(
@@ -447,8 +463,8 @@ func listFilesInteractively(fileManager files.FileManager, inbox bool, startPage
 			return err
 		}
 
-		displayed += len(*fileList)
-		if len(*fileList) < perPage {
+		displayed += len(newFiles)
+		if responsePageSize < perPage {
 			fmt.Println(aurora.White("Total files: " + strconv.Itoa(displayed)))
 			return nil
 		}
