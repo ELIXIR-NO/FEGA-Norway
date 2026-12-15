@@ -161,6 +161,7 @@ Be aware that existing files with the same name may be overwritten if the duplic
 
 For `inbox --list` and `outbox --list`, `--per-page` defaults to `1000`.
 The maximum accepted value is `10000`; larger values are rejected with an error message.
+Use `--all` to fetch all pages in internal batches of `10000` and print one combined output (no Enter prompt between pages). With `--all`, `--page` and `--per-page` are ignored.
 
 ### Downloading the outbox
 

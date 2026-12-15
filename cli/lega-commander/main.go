@@ -41,7 +41,7 @@ var inboxOptions struct {
 	// Pagination note: --page is user-facing and 1-based (page=1 is the first page).
 	// Internally we convert to 0-based before calling the proxy/TSD API.
 	Page int  `long:"page"             default:"1"    description:"Page number"`
-	All  bool `long:"all"                          description:"Fetch *every* page. Ignores --page."`
+	All  bool `long:"all"                          description:"Fetch *every* page in 10000-sized batches and print all files without interactive paging. Ignores --page and --per-page."`
 }
 
 var inboxOptionsParser = flags.NewParser(&inboxOptions, flags.None)
@@ -50,7 +50,7 @@ var outboxOptions struct {
 	List    bool `short:"l" long:"list" description:"Lists exported files"`
 	PerPage int  `short:"p" long:"per-page" default:"1000" description:"Items per page (max 10000)"`
 	Page    int  `long:"page"             default:"1"    description:"Page number"`
-	All     bool `long:"all"                          description:"Fetch *every* page. Ignores --page."`
+	All     bool `long:"all"                          description:"Fetch *every* page in 10000-sized batches and print all files without interactive paging. Ignores --page and --per-page."`
 }
 
 var outboxOptionsParser = flags.NewParser(&outboxOptions, flags.None)
@@ -115,16 +115,15 @@ func main() {
 			perPageOption := inboxOptionsParser.FindOptionByLongName("per-page")
 			perPageProvided := perPageOption.IsSet() && !perPageOption.IsSetDefault()
 			if inboxOptions.All {
-				perPage := 100
-				if perPageProvided {
-					perPage = inboxOptions.PerPage
-				}
-				err := listFilesInteractively(fileManager, true, 0, perPage)
+				fileList, err := fileManager.ListFiles(true, 0, maxPerPageLimit, true)
 				if err != nil {
 					if _, ok := err.(*files.FolderNotFoundError); ok {
 						fmt.Println("No files found in inbox.")
 						return
 					}
+					log.Fatal(aurora.Red(err))
+				}
+				if err = printFileList(fileList); err != nil {
 					log.Fatal(aurora.Red(err))
 				}
 				return
@@ -154,30 +153,9 @@ func main() {
 				}
 				log.Fatal(aurora.Red(err))
 			}
-			tw := tabwriter.NewWriter(os.Stdout, 0, 0, 1, ' ', tabwriter.TabIndent)
-			_, err = fmt.Fprintln(tw, aurora.Blue("File name\t File size\t Modified date"))
-			if err != nil {
+			if err = printFileList(fileList); err != nil {
 				log.Fatal(aurora.Red(err))
 			}
-			for _, file := range *fileList {
-				_, err = fmt.Fprintln(
-					tw,
-					aurora.Blue(
-						file.FileName+
-							"\t "+strconv.FormatInt(file.Size, 10)+" bytes"+
-							"\t "+file.ModifiedDate,
-					),
-				)
-				if err != nil {
-					log.Fatal(aurora.Red(err))
-				}
-			}
-
-			err = tw.Flush()
-			if err != nil {
-				log.Fatal(aurora.Red(err))
-			}
-			fmt.Println(aurora.Blue("Total files: " + strconv.Itoa(len(*fileList))))
 		} else if inboxOptions.Delete != "" {
 			err = fileManager.DeleteFile(inboxOptions.Delete)
 			if err != nil {
@@ -202,16 +180,15 @@ func main() {
 			}
 			perPageProvided := perPageFlagProvided(args[2:])
 			if outboxOptions.All {
-				perPage := 100
-				if perPageProvided {
-					perPage = outboxOptions.PerPage
-				}
-				err := listFilesInteractively(fileManager, false, 0, perPage)
+				fileList, err := fileManager.ListFiles(false, 0, maxPerPageLimit, true)
 				if err != nil {
 					if _, ok := err.(*files.FolderNotFoundError); ok {
 						fmt.Println(aurora.Blue("Your outbox is empty: no files have been exported to you yet."))
 						return
 					}
+					log.Fatal(aurora.Red(err))
+				}
+				if err = printFileList(fileList); err != nil {
 					log.Fatal(aurora.Red(err))
 				}
 				return
@@ -241,29 +218,9 @@ func main() {
 				}
 				log.Fatal(aurora.Red(err))
 			}
-			tw := tabwriter.NewWriter(os.Stdout, 0, 0, 1, ' ', tabwriter.TabIndent)
-			_, err = fmt.Fprintln(tw, aurora.Blue("File name\t File size\t Modified date"))
-			if err != nil {
+			if err = printFileList(fileList); err != nil {
 				log.Fatal(aurora.Red(err))
 			}
-			for _, file := range *fileList {
-				_, err = fmt.Fprintln(
-					tw,
-					aurora.Blue(
-						file.FileName+
-							"\t "+strconv.FormatInt(file.Size, 10)+" bytes"+
-							"\t "+file.ModifiedDate,
-					),
-				)
-				if err != nil {
-					log.Fatal(aurora.Red(err))
-				}
-			}
-			err = tw.Flush()
-			if err != nil {
-				log.Fatal(aurora.Red(err))
-			}
-			fmt.Println(aurora.Blue("Total files: " + strconv.Itoa(len(*fileList))))
 		} else {
 			log.Fatal(aurora.Red("none of the flags are selected"))
 		}
@@ -407,6 +364,33 @@ func perPageFlagProvided(commandArgs []string) bool {
 		}
 	}
 	return false
+}
+
+func printFileList(fileList *[]files.File) error {
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 1, ' ', tabwriter.TabIndent)
+	_, err := fmt.Fprintln(tw, aurora.Blue("File name\t File size\t Modified date"))
+	if err != nil {
+		return err
+	}
+	for _, file := range *fileList {
+		_, err = fmt.Fprintln(
+			tw,
+			aurora.Blue(
+				file.FileName+
+					"\t "+strconv.FormatInt(file.Size, 10)+" bytes"+
+					"\t "+file.ModifiedDate,
+			),
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	if err = tw.Flush(); err != nil {
+		return err
+	}
+	fmt.Println(aurora.Blue("Total files: " + strconv.Itoa(len(*fileList))))
+	return nil
 }
 
 func listFilesInteractively(fileManager files.FileManager, inbox bool, startPage, perPage int) error {
