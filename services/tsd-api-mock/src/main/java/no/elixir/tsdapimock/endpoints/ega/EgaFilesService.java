@@ -9,6 +9,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +26,9 @@ import org.springframework.stereotype.Service;
 @Slf4j
 @Service
 public class EgaFilesService {
+
+  private static final int DEFAULT_PER_PAGE = 100;
+  private static final int MAX_PER_PAGE = 50000;
 
   private final JwtService jwtService;
   private final Resumables resumables;
@@ -98,25 +102,59 @@ public class EgaFilesService {
   }
 
   public OutboxFileListingDto listInboxFiles(
-      String authorizationHeader, String project, String userName) {
+      String authorizationHeader,
+      String project,
+      String userName,
+      String page,
+      String perPage,
+      String baseUri) {
     if (!authorizationHeader.startsWith("Bearer ")) {
       throw new IllegalArgumentException("Header must contain a bearer auth token");
     }
     if (!jwtService.verify(authorizationHeader)) {
       throw new CredentialsMismatchException("Stream processing failed");
     }
-    boolean createUserDirectoryIfNotExists = false;
-    List<File> files = resumables.listInboxFiles(project, userName, createUserDirectoryIfNotExists);
 
-    List<TSDFileDto> tsdFiles = new ArrayList<>();
-    for (File file : files) {
-      if (file.isFile()) {
-        tsdFiles.add(createTSDFileDtoFromFile(file, userName));
+    // As in the outbox, per_page only applies when page is present.
+    long currentPage = 0;
+    long pageSize = DEFAULT_PER_PAGE;
+    if (page != null) {
+      try {
+        currentPage = Long.parseLong(page);
+        if (perPage != null) {
+          pageSize = Long.parseLong(perPage);
+        }
+      } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("next values must be integers");
       }
     }
+    if (currentPage < 0) {
+      throw new IllegalArgumentException("next values are natural numbers");
+    }
+    if (pageSize > MAX_PER_PAGE) {
+      throw new IllegalArgumentException("per_page cannot exceed " + MAX_PER_PAGE);
+    }
 
-    final String PAGE_NUMBER = "1";
-    return new OutboxFileListingDto(tsdFiles, PAGE_NUMBER);
+    boolean createUserDirectoryIfNotExists = false;
+    List<File> files =
+        resumables.listInboxFiles(project, userName, createUserDirectoryIfNotExists).stream()
+            .filter(File::isFile)
+            .sorted(Comparator.comparing(File::getName))
+            .toList();
+
+    // Clamp before multiplying to avoid overflow for very large page numbers.
+    long offset =
+        pageSize <= 0 || currentPage > files.size() ? files.size() : currentPage * pageSize;
+    List<TSDFileDto> tsdFiles =
+        files.stream()
+            .skip(offset)
+            .limit(Math.max(pageSize, 0))
+            .map(file -> createTSDFileDtoFromFile(file, userName))
+            .toList();
+
+    boolean hasMore = offset + tsdFiles.size() < files.size();
+    String nextPage = hasMore ? baseUri + "?page=" + (currentPage + 1) : null;
+    return new OutboxFileListingDto(tsdFiles, nextPage);
   }
 
   /** Creates a TSDFileDto record from a File object. */
