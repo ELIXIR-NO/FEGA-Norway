@@ -114,6 +114,8 @@ func main() {
 			}
 			perPageOption := inboxOptionsParser.FindOptionByLongName("per-page")
 			perPageProvided := perPageOption.IsSet() && !perPageOption.IsSetDefault()
+			pageOption := inboxOptionsParser.FindOptionByLongName("page")
+			pageProvided := pageOption.IsSet() && !pageOption.IsSetDefault()
 			if inboxOptions.All {
 				fileList, err := fileManager.ListFiles(true, 0, maxPerPageLimit, true)
 				if err != nil {
@@ -124,6 +126,17 @@ func main() {
 					log.Fatal(aurora.Red(err))
 				}
 				if err = printFileList(fileList); err != nil {
+					log.Fatal(aurora.Red(err))
+				}
+				return
+			}
+			if perPageProvided && !pageProvided {
+				err := listFilesInteractively(fileManager, true, 0, inboxOptions.PerPage)
+				if err != nil {
+					if _, ok := err.(*files.FolderNotFoundError); ok {
+						fmt.Println("No files found in inbox.")
+						return
+					}
 					log.Fatal(aurora.Red(err))
 				}
 				return
@@ -179,6 +192,7 @@ func main() {
 				log.Fatal(aurora.Red("--page must be greater than or equal to 1"))
 			}
 			perPageProvided := perPageFlagProvided(args[2:])
+			pageProvided := pageFlagProvided(args[2:])
 			if outboxOptions.All {
 				fileList, err := fileManager.ListFiles(false, 0, maxPerPageLimit, true)
 				if err != nil {
@@ -189,6 +203,17 @@ func main() {
 					log.Fatal(aurora.Red(err))
 				}
 				if err = printFileList(fileList); err != nil {
+					log.Fatal(aurora.Red(err))
+				}
+				return
+			}
+			if perPageProvided && !pageProvided {
+				err := listFilesInteractively(fileManager, false, 0, outboxOptions.PerPage)
+				if err != nil {
+					if _, ok := err.(*files.FolderNotFoundError); ok {
+						fmt.Println(aurora.Blue("Your outbox is empty: no files have been exported to you yet."))
+						return
+					}
 					log.Fatal(aurora.Red(err))
 				}
 				return
@@ -360,6 +385,19 @@ func perPageFlagProvided(commandArgs []string) bool {
 		}
 		// Supports short form like -p20.
 		if strings.HasPrefix(arg, "-p") && len(arg) > 2 {
+			return true
+		}
+	}
+	return false
+}
+
+func pageFlagProvided(commandArgs []string) bool {
+	for i := 0; i < len(commandArgs); i++ {
+		arg := commandArgs[i]
+		if arg == "--page" {
+			return true
+		}
+		if strings.HasPrefix(arg, "--page=") {
 			return true
 		}
 	}
