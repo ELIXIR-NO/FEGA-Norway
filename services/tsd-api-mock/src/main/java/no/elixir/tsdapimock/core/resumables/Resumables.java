@@ -7,6 +7,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.tomcat.util.http.fileupload.IOUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -242,6 +243,12 @@ public class Resumables {
   /** Tells whether the user's outbox (export) directory exists. */
   public boolean outboxExists(String project, String userName) {
     return new File(tsdElixirExport.formatted(project, userName)).isDirectory();
+  }
+
+  /** Finds one file in the user's inbox (import) directory, which it never creates. */
+  public Optional<File> findInboxFile(String project, String userName, String fileName) {
+    File file = new File(tsdElixirImport.formatted(project, userName), fileName);
+    return file.isFile() ? Optional.of(file) : Optional.empty();
   }
 
   /** Lists the files in the user's inbox (import) directory. */

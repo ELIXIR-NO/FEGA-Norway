@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -24,6 +25,7 @@ type File struct {
 // FileManager interface provides method for managing uploaded files.
 type FileManager interface {
 	ListFiles(inbox bool, page, perPage int, fetchAll bool) (*[]File, error)
+	InboxHasFile(fileName string) (bool, error)
 	DeleteFile(fileName string) error
 }
 
@@ -61,6 +63,37 @@ func (fm defaultFileManager) ListFiles(
 	page, perPage int,
 	fetchAll bool,
 ) (*[]File, error) {
+	return fm.listFiles(inbox, page, perPage, fetchAll, "")
+}
+
+// InboxHasFile reports whether the inbox holds a file named fileName. The proxy answers for that
+// one file; a proxy that predates the fileName parameter ignores it and lists the whole inbox,
+// which is searched instead. A folder TSD has not created yet holds no files; the proxy reports it
+// as a 404 problem with the code FOLDER_NOT_FOUND. An older proxy answers a 403 naming a null
+// listing both for that and for a TSD outage, so it stays an error.
+func (fm defaultFileManager) InboxHasFile(fileName string) (bool, error) {
+	inbox, err := fm.listFiles(true, 0, 50000, true, fileName)
+	var folderNotFound *FolderNotFoundError
+	if errors.As(err, &folderNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, file := range *inbox {
+		if filepath.Base(file.FileName) == fileName {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (fm defaultFileManager) listFiles(
+	inbox bool,
+	page, perPage int,
+	fetchAll bool,
+	fileName string,
+) (*[]File, error) {
 
 	cfg := conf.NewConfiguration()
 
@@ -78,6 +111,9 @@ func (fm defaultFileManager) ListFiles(
 			"inbox":    strconv.FormatBool(inbox),
 			"page":     strconv.Itoa(current),
 			"per_page": strconv.Itoa(perPage),
+		}
+		if fileName != "" {
+			params["fileName"] = fileName
 		}
 		resp, err := fm.client.DoRequest(
 			http.MethodGet,
