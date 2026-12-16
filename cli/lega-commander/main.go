@@ -423,13 +423,17 @@ func listFilesInteractively(fileManager files.FileManager, inbox bool, startPage
 	}
 
 	for {
-		fileList, err := fileManager.ListFiles(inbox, page, perPage, false)
+		listing, err := fileManager.ListPage(inbox, page, perPage)
 		if err != nil {
 			return err
 		}
 
-		responsePageSize := len(*fileList)
+		responsePageSize := len(listing.Files)
 		if responsePageSize == 0 {
+			if listing.HasNext {
+				page++
+				continue
+			}
 			fmt.Println(aurora.Blue("Total files: " + strconv.Itoa(displayed)))
 			return nil
 		}
@@ -439,7 +443,7 @@ func listFilesInteractively(fileManager files.FileManager, inbox bool, startPage
 		if err != nil {
 			return err
 		}
-		for _, file := range *fileList {
+		for _, file := range listing.Files {
 			_, err = fmt.Fprintln(
 				tw,
 				aurora.Blue(
@@ -457,7 +461,7 @@ func listFilesInteractively(fileManager files.FileManager, inbox bool, startPage
 		}
 
 		displayed += responsePageSize
-		if responsePageSize < perPage {
+		if !listing.HasNext {
 			fmt.Println(aurora.White("Total files: " + strconv.Itoa(displayed)))
 			return nil
 		}
