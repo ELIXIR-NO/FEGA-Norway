@@ -101,6 +101,11 @@ public class EgaFilesService {
     return Resumables.convertToDto(uploadedResumable);
   }
 
+  /**
+   * Lists one page of the user's inbox, following the TSD file API: {@code page} is zero-based,
+   * {@code per_page} is read only when {@code page} is given, and the returned {@code page} is the
+   * link to the next page, or null on the last one.
+   */
   public OutboxFileListingDto listInboxFiles(
       String authorizationHeader,
       String project,
@@ -136,6 +141,7 @@ public class EgaFilesService {
     }
 
     boolean createUserDirectoryIfNotExists = false;
+    // The directory order is unspecified, and a page must hold the same files on every request.
     List<File> files =
         resumables.listInboxFiles(project, userName, createUserDirectoryIfNotExists).stream()
             .filter(File::isFile)
