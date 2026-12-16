@@ -77,7 +77,7 @@ func (fm defaultFileManager) ListFiles(
 // as a 404 problem with the code FOLDER_NOT_FOUND. An older proxy answers a 403 naming a null
 // listing both for that and for a TSD outage, so it stays an error.
 func (fm defaultFileManager) InboxHasFile(fileName string) (bool, error) {
-	inbox, err := fm.listFiles(true, 0, 50000, true, fileName)
+	inbox, err := fm.listFiles(true, 0, maxPerPageLimit, true, fileName)
 	var folderNotFound *FolderNotFoundError
 	if errors.As(err, &folderNotFound) {
 		return false, nil
@@ -109,7 +109,6 @@ func (fm defaultFileManager) listFiles(
 	}
 
 	var out []File
-	seenFiles := map[string]struct{}{}
 	requestPerPage := perPage
 	current := page
 	if requestPerPage <= 0 {
@@ -195,27 +194,8 @@ func (fm defaultFileManager) listFiles(
 			}, "files")
 		}
 
-		newFiles := pageFiles
-		if fetchAll {
-			newFiles = make([]File, 0, len(pageFiles))
-			for _, file := range pageFiles {
-				if _, exists := seenFiles[file.FileName]; exists {
-					continue
-				}
-				seenFiles[file.FileName] = struct{}{}
-				newFiles = append(newFiles, file)
-			}
-		}
-
-		out = append(out, newFiles...)
-		// TEMPORARY: fetch-all relies on receiving a short/empty final page.
-		// The bundled mock service currently may return a full repeated page instead.
-		// Keep fetch-all behavior conservative here until mock pagination is fixed
-		// to return an empty page after the last result page.
+		out = append(out, pageFiles...)
 		if !fetchAll || len(pageFiles) < requestPerPage {
-			break
-		}
-		if fetchAll && len(pageFiles) > 0 && len(newFiles) == 0 {
 			break
 		}
 		current++
