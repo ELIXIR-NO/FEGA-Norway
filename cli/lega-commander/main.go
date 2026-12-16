@@ -37,7 +37,7 @@ const (
 var inboxOptions struct {
 	List    bool   `short:"l" long:"list" description:"Lists uploaded files"`
 	Delete  string `short:"d" long:"delete" description:"Deletes uploaded file by name"`
-	PerPage int    `short:"p" long:"per-page" default:"1000" description:"Items per page (max 10000)"`
+	PerPage int    `short:"p" long:"per-page" description:"Items per page (max 10000); without --page, sets the interactive batch size"`
 	// Pagination note: --page is user-facing and 1-based (page=1 is the first page).
 	// Internally we convert to 0-based before calling the proxy/TSD API.
 	Page int  `long:"page"             default:"1"    description:"Page number"`
@@ -48,7 +48,7 @@ var inboxOptionsParser = flags.NewParser(&inboxOptions, flags.None)
 
 var outboxOptions struct {
 	List    bool `short:"l" long:"list" description:"Lists exported files"`
-	PerPage int  `short:"p" long:"per-page" default:"1000" description:"Items per page (max 10000)"`
+	PerPage int  `short:"p" long:"per-page" description:"Items per page (max 10000); without --page, sets the interactive batch size"`
 	Page    int  `long:"page"             default:"1"    description:"Page number"`
 	All     bool `long:"all"                          description:"Fetch *every* page in 10000-sized batches and print all files without interactive paging. Ignores --page and --per-page."`
 }
@@ -191,8 +191,10 @@ func main() {
 			if !outboxOptions.All && outboxOptions.Page < 1 {
 				log.Fatal(aurora.Red("--page must be greater than or equal to 1"))
 			}
-			perPageProvided := perPageFlagProvided(args[2:])
-			pageProvided := pageFlagProvided(args[2:])
+			perPageOption := outboxOptionsParser.FindOptionByLongName("per-page")
+			perPageProvided := perPageOption.IsSet() && !perPageOption.IsSetDefault()
+			pageOption := outboxOptionsParser.FindOptionByLongName("page")
+			pageProvided := pageOption.IsSet() && !pageOption.IsSetDefault()
 			if outboxOptions.All {
 				fileList, err := fileManager.ListFiles(false, 0, maxPerPageLimit, true)
 				if err != nil {
@@ -372,36 +374,6 @@ func generateHelpMessage() string {
 	downloadingUsage = strings.Replace(downloadingUsage, applicationOptions, " "+downloadCommand, 1)
 
 	return header + inboxUsage + outboxUsage + resumablesUsage + uploadingUsage + downloadingUsage
-}
-
-func perPageFlagProvided(commandArgs []string) bool {
-	for i := 0; i < len(commandArgs); i++ {
-		arg := commandArgs[i]
-		if arg == "--per-page" || arg == "-p" {
-			return true
-		}
-		if strings.HasPrefix(arg, "--per-page=") || strings.HasPrefix(arg, "-p=") {
-			return true
-		}
-		// Supports short form like -p20.
-		if strings.HasPrefix(arg, "-p") && len(arg) > 2 {
-			return true
-		}
-	}
-	return false
-}
-
-func pageFlagProvided(commandArgs []string) bool {
-	for i := 0; i < len(commandArgs); i++ {
-		arg := commandArgs[i]
-		if arg == "--page" {
-			return true
-		}
-		if strings.HasPrefix(arg, "--page=") {
-			return true
-		}
-	}
-	return false
 }
 
 func printFileList(fileList *[]files.File) error {
