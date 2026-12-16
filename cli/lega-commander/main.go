@@ -106,16 +106,21 @@ func main() {
 			log.Fatal(aurora.Red(err))
 		}
 		if inboxOptions.List {
-			if !inboxOptions.All && inboxOptions.PerPage > maxPerPageLimit {
-				log.Fatal(aurora.Red(fmt.Sprintf("--per-page cannot be greater than %d", maxPerPageLimit)))
-			}
-			if !inboxOptions.All && inboxOptions.Page < 1 {
-				log.Fatal(aurora.Red("--page must be greater than or equal to 1"))
-			}
 			perPageOption := inboxOptionsParser.FindOptionByLongName("per-page")
 			perPageProvided := perPageOption.IsSet() && !perPageOption.IsSetDefault()
 			pageOption := inboxOptionsParser.FindOptionByLongName("page")
 			pageProvided := pageOption.IsSet() && !pageOption.IsSetDefault()
+			if !inboxOptions.All {
+				if perPageProvided && inboxOptions.PerPage < 1 {
+					log.Fatal(aurora.Red("--per-page must be greater than or equal to 1"))
+				}
+				if perPageProvided && inboxOptions.PerPage > maxPerPageLimit {
+					log.Fatal(aurora.Red(fmt.Sprintf("--per-page cannot be greater than %d", maxPerPageLimit)))
+				}
+				if inboxOptions.Page < 1 {
+					log.Fatal(aurora.Red("--page must be greater than or equal to 1"))
+				}
+			}
 			if inboxOptions.All {
 				fileList, err := fileManager.ListFiles(true, 0, maxPerPageLimit, true)
 				if err != nil {
@@ -185,16 +190,21 @@ func main() {
 			log.Fatal(aurora.Red(err))
 		}
 		if outboxOptions.List {
-			if !outboxOptions.All && outboxOptions.PerPage > maxPerPageLimit {
-				log.Fatal(aurora.Red(fmt.Sprintf("--per-page cannot be greater than %d", maxPerPageLimit)))
-			}
-			if !outboxOptions.All && outboxOptions.Page < 1 {
-				log.Fatal(aurora.Red("--page must be greater than or equal to 1"))
-			}
 			perPageOption := outboxOptionsParser.FindOptionByLongName("per-page")
 			perPageProvided := perPageOption.IsSet() && !perPageOption.IsSetDefault()
 			pageOption := outboxOptionsParser.FindOptionByLongName("page")
 			pageProvided := pageOption.IsSet() && !pageOption.IsSetDefault()
+			if !outboxOptions.All {
+				if perPageProvided && outboxOptions.PerPage < 1 {
+					log.Fatal(aurora.Red("--per-page must be greater than or equal to 1"))
+				}
+				if perPageProvided && outboxOptions.PerPage > maxPerPageLimit {
+					log.Fatal(aurora.Red(fmt.Sprintf("--per-page cannot be greater than %d", maxPerPageLimit)))
+				}
+				if outboxOptions.Page < 1 {
+					log.Fatal(aurora.Red("--page must be greater than or equal to 1"))
+				}
+			}
 			if outboxOptions.All {
 				fileList, err := fileManager.ListFiles(false, 0, maxPerPageLimit, true)
 				if err != nil {
