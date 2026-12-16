@@ -409,7 +409,7 @@ func printFileList(fileList *[]files.File) error {
 	if err = tw.Flush(); err != nil {
 		return err
 	}
-	fmt.Println(aurora.Blue("Total files: " + strconv.Itoa(len(*fileList))))
+	fmt.Println(aurora.Blue("Files listed: " + strconv.Itoa(len(*fileList))))
 	return nil
 }
 

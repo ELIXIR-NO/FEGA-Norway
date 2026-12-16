@@ -161,7 +161,7 @@ Be aware that existing files with the same name may be overwritten if the duplic
 
 For `inbox --list` and `outbox --list`, files are listed interactively in batches of `100`:
 press Enter to show the next batch, `q` to stop. On its own, `--page` selects the page the listing starts from.
-`--per-page` changes the batch size; the maximum accepted value is `10000`, larger values are rejected with an error message.
+`--per-page` changes the batch size; the accepted range is `1` to `10000`, values outside it are rejected with an error message.
 Provide `--per-page` together with `--page` to print a single page without the interactive prompt.
 Use `--all` to fetch all pages in internal batches of `10000` and print one combined output (no Enter prompt between pages). With `--all`, `--page` and `--per-page` are ignored.
 
