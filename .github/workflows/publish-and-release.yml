@@ -63,6 +63,68 @@ jobs:
           java-version: "25"
           distribution: "temurin"
 
+      # Restores the Gradle cache the test workflow saves on main, so the matrix jobs do not all fetch
+      # the build's dependencies from Maven Central at once, which rate-limits them with a 429.
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Set component path
+        run: |
+          declare -A component_paths=(
+            [lega-commander]="cli:lega-commander"
+            [e2e]="e2e"
+            [clearinghouse]="lib:clearinghouse"
+            [crypt4gh]="lib:crypt4gh"
+            [tsd-file-api-client]="lib:tsd-file-api-client"
+            [cega-mock]="services:cega-mock"
+            [localega-tsd-proxy]="services:localega-tsd-proxy"
+            [mq-interceptor]="services:mq-interceptor"
+            [tsd-api-mock]="services:tsd-api-mock"
+          )
+          echo "component_path=${component_paths[${{ matrix.component }}]}" >> $GITHUB_ENV
+
+      - name: Set changelog path
+        run: |
+          declare -A component_paths=(
+            [lega-commander]="cli/lega-commander"
+            [e2e]="e2e"
+            [clearinghouse]="lib/clearinghouse"
+            [crypt4gh]="lib/crypt4gh"
+            [tsd-file-api-client]="lib/tsd-file-api-client"
+            [cega-mock]="services/cega-mock"
+            [localega-tsd-proxy]="services/localega-tsd-proxy"
+            [mq-interceptor]="services/mq-interceptor"
+            [tsd-api-mock]="services/tsd-api-mock"
+          )
+          path="${component_paths[${{ matrix.component }}]:-.}"
+          echo "changelog_path=$path" >> $GITHUB_ENV
+
+      - name: Set PR title
+        id: set_pr_title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          CLEAN_TITLE="${TITLE//[\"\'\`]/ }"
+          echo "pr_title=$CLEAN_TITLE" >> $GITHUB_ENV
+
+      # The changelog is the first Gradle run for most components, so it goes before anything is
+      # published: if Gradle fails here, nothing is out yet and a rerun starts clean. A failure after
+      # an image push leaves the image without its tag, and the next release computes the same
+      # version and overwrites it. The file moves out of the tree, which goreleaser needs clean.
+      - name: Generate Fancy Changelog
+        run: |
+          ./gradlew ${{ env.component_path }}:generateChangelog \
+            -Pversion=${{ steps.new-tag.outputs.version }} \
+            -PprTitle="${{ env.pr_title }}"
+          mv "${{ env.changelog_path }}/CHANGELOG.md" "$RUNNER_TEMP/CHANGELOG.md"
+
       - name: Publish Jar Files tsd-file-api-client
         if: ${{ matrix.component == 'tsd-file-api-client' }}
         run: |
@@ -137,51 +199,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CGO_ENABLED: "0"
 
-      - name: Set component path
-        run: |
-          declare -A component_paths=(
-            [lega-commander]="cli:lega-commander"
-            [e2e]="e2e"
-            [clearinghouse]="lib:clearinghouse"
-            [crypt4gh]="lib:crypt4gh"
-            [tsd-file-api-client]="lib:tsd-file-api-client"
-            [cega-mock]="services:cega-mock"
-            [localega-tsd-proxy]="services:localega-tsd-proxy"
-            [mq-interceptor]="services:mq-interceptor"
-            [tsd-api-mock]="services:tsd-api-mock"
-          )
-          echo "component_path=${component_paths[${{ matrix.component }}]}" >> $GITHUB_ENV
-
-      - name: Set changelog path
-        run: |
-          declare -A component_paths=(
-            [lega-commander]="cli/lega-commander"
-            [e2e]="e2e"
-            [clearinghouse]="lib/clearinghouse"
-            [crypt4gh]="lib/crypt4gh"
-            [tsd-file-api-client]="lib/tsd-file-api-client"
-            [cega-mock]="services/cega-mock"
-            [localega-tsd-proxy]="services/localega-tsd-proxy"
-            [mq-interceptor]="services/mq-interceptor"
-            [tsd-api-mock]="services/tsd-api-mock"
-          )
-          path="${component_paths[${{ matrix.component }}]:-.}"
-          echo "changelog_path=$path" >> $GITHUB_ENV
-
-      - name: Set PR title
-        id: set_pr_title
-        env:
-          TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          CLEAN_TITLE="${TITLE//[\"\'\`]/ }"
-          echo "pr_title=$CLEAN_TITLE" >> $GITHUB_ENV
-
-      - name: Generate Fancy Changelog
-        run: |
-          ./gradlew ${{ env.component_path }}:generateChangelog \
-            -Pversion=${{ steps.new-tag.outputs.version }} \
-            -PprTitle="${{ env.pr_title }}"
-
       - name: Create GitHub Release
         if: success()
         uses: softprops/action-gh-release@v3
@@ -189,7 +206,7 @@ jobs:
           token: "${{ secrets.GITHUB_TOKEN }}"
           tag_name: "${{matrix.component}}-${{ steps.new-tag.outputs.version }}"
           prerelease: false
-          body_path: ${{ env.changelog_path }}/CHANGELOG.md
+          body_path: ${{ runner.temp }}/CHANGELOG.md
 
       - name: Notify Slack on failure
         if: failure()
