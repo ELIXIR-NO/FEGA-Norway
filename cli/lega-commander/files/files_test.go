@@ -2,12 +2,13 @@ package files
 
 import (
 	"errors"
-	"github.com/ELIXIR-NO/FEGA-Norway/cli/lega-commander/requests"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/ELIXIR-NO/FEGA-Norway/cli/lega-commander/requests"
 )
 
 type mockClient struct {
@@ -57,7 +58,7 @@ func TestListFilesInbox(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	fileList, err := fileManager.ListFiles(true, 1, 50000, true)
+	fileList, err := fileManager.ListFiles(true, 1, 10000, true)
 	if err != nil {
 		t.Error(err)
 	}
@@ -88,7 +89,7 @@ func TestListFilesOutbox(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	fileList, err := fileManager.ListFiles(false, 1, 50000, false)
+	fileList, err := fileManager.ListFiles(false, 1, 10000, false)
 	if err != nil {
 		t.Error(err)
 	}
@@ -337,5 +338,36 @@ func TestInboxHasFileReportsOtherFailures(t *testing.T) {
 		if err == nil || found {
 			t.Errorf("%d: found: %v, error: %v (expected: false, an error)", status, found, err)
 		}
+	}
+}
+
+func TestListPageContinuation(t *testing.T) {
+	t.Setenv("LOCAL_EGA_INSTANCE_URL", "http://localhost/")
+	t.Setenv("ELIXIR_AAI_TOKEN", "token")
+	for _, tc := range []struct {
+		name string
+		body string
+		more bool
+	}{
+		{"short page", `{"files":[{"fileName":"a"}],"page":"/files?page=1"}`, true},
+		{"empty page", `{"files":[],"page":"/files?page=1"}`, true},
+		{"full last page", `{"files":[{"fileName":"a"},{"fileName":"b"}],"page":null}`, false},
+		{"legacy array", `[{"fileName":"a"},{"fileName":"b"}]`, true},
+		{"legacy short page", `{"files":[{"fileName":"a"}]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var client requests.Client = staticClient{status: http.StatusOK, body: tc.body}
+			fm, err := NewFileManager(&client)
+			if err != nil {
+				t.Fatal(err)
+			}
+			listing, err := fm.ListPage(false, 0, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if listing.HasNext != tc.more {
+				t.Errorf("HasNext = %v, want %v", listing.HasNext, tc.more)
+			}
+		})
 	}
 }

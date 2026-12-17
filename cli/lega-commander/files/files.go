@@ -4,6 +4,7 @@ package files
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -22,8 +23,14 @@ type File struct {
 	ModifiedDate string
 }
 
+type FileListing struct {
+	Files   []File
+	HasNext bool
+}
+
 // FileManager interface provides method for managing uploaded files.
 type FileManager interface {
+	ListPage(inbox bool, page, perPage int) (*FileListing, error)
 	ListFiles(inbox bool, page, perPage int, fetchAll bool) (*[]File, error)
 	InboxHasFile(fileName string) (bool, error)
 	DeleteFile(fileName string) error
@@ -33,8 +40,12 @@ type defaultFileManager struct {
 	client requests.Client
 }
 
-// folderNotFoundCode is the problem+json code the proxy answers with when TSD has not created the user's folder yet.
-const folderNotFoundCode = "FOLDER_NOT_FOUND"
+const (
+	// folderNotFoundCode is the problem+json code the proxy answers with when TSD has not created the user's folder yet.
+	folderNotFoundCode  = "FOLDER_NOT_FOUND"
+	defaultPerPageLimit = 1000
+	maxPerPageLimit     = 10000
+)
 
 // Represents an error message to handle a missing or empty folder
 type FolderNotFoundError struct {
@@ -57,13 +68,21 @@ func NewFileManager(client *requests.Client) (FileManager, error) {
 	return fileManager, nil
 }
 
+func (fm defaultFileManager) ListPage(inbox bool, page, perPage int) (*FileListing, error) {
+	return fm.listFiles(inbox, page, perPage, false, "")
+}
+
 // ListFiles method lists uploaded files.
 func (fm defaultFileManager) ListFiles(
 	inbox bool,
 	page, perPage int,
 	fetchAll bool,
 ) (*[]File, error) {
-	return fm.listFiles(inbox, page, perPage, fetchAll, "")
+	listing, err := fm.listFiles(inbox, page, perPage, fetchAll, "")
+	if err != nil {
+		return nil, err
+	}
+	return &listing.Files, nil
 }
 
 // InboxHasFile reports whether the inbox holds a file named fileName. The proxy answers for that
@@ -72,7 +91,7 @@ func (fm defaultFileManager) ListFiles(
 // as a 404 problem with the code FOLDER_NOT_FOUND. An older proxy answers a 403 naming a null
 // listing both for that and for a TSD outage, so it stays an error.
 func (fm defaultFileManager) InboxHasFile(fileName string) (bool, error) {
-	inbox, err := fm.listFiles(true, 0, 50000, true, fileName)
+	inbox, err := fm.listFiles(true, 0, maxPerPageLimit, true, fileName)
 	var folderNotFound *FolderNotFoundError
 	if errors.As(err, &folderNotFound) {
 		return false, nil
@@ -80,7 +99,7 @@ func (fm defaultFileManager) InboxHasFile(fileName string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, file := range *inbox {
+	for _, file := range inbox.Files {
 		if filepath.Base(file.FileName) == fileName {
 			return true, nil
 		}
@@ -93,7 +112,7 @@ func (fm defaultFileManager) listFiles(
 	page, perPage int,
 	fetchAll bool,
 	fileName string,
-) (*[]File, error) {
+) (*FileListing, error) {
 
 	cfg := conf.NewConfiguration()
 
@@ -104,13 +123,20 @@ func (fm defaultFileManager) listFiles(
 	}
 
 	var out []File
+	requestPerPage := perPage
 	current := page
+	if requestPerPage <= 0 {
+		requestPerPage = defaultPerPageLimit
+	}
+	if requestPerPage > maxPerPageLimit {
+		return nil, fmt.Errorf("per-page cannot be greater than %d", maxPerPageLimit)
+	}
 
 	for {
 		params := map[string]string{
 			"inbox":    strconv.FormatBool(inbox),
 			"page":     strconv.Itoa(current),
-			"per_page": strconv.Itoa(perPage),
+			"per_page": strconv.Itoa(requestPerPage),
 		}
 		if fileName != "" {
 			params["fileName"] = fileName
@@ -182,14 +208,20 @@ func (fm defaultFileManager) listFiles(
 			}, "files")
 		}
 
+		next, err := jsonparser.GetString(body, "page")
+		hasNext := next != ""
+		if errors.Is(err, jsonparser.KeyPathNotFoundError) {
+			hasNext = len(pageFiles) >= requestPerPage
+		} else if err != nil && !errors.Is(err, jsonparser.NullValueError) {
+			return nil, err
+		}
+
 		out = append(out, pageFiles...)
-		if !fetchAll || len(pageFiles) < perPage {
-			break
+		if !fetchAll || !hasNext {
+			return &FileListing{Files: out, HasNext: hasNext}, nil
 		}
 		current++
 	}
-
-	return &out, nil
 }
 
 // DeleteFiles method deletes uploaded file by its name.
