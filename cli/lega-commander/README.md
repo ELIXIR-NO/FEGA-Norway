@@ -74,25 +74,17 @@ will be installed.
 
 
 ## Configuration
-Before using the lega commander, make sure all the environment variables required for authentication are set:
->In linux and MacOS you can use below commands in commandlines  to set them:
->
->```
->export CENTRAL_EGA_USERNAME=...
->export CENTRAL_EGA_PASSWORD=...
->export ELIXIR_AAI_TOKEN=...
->```
+Set the environment variables needed for the command(s) you run.
 
-> In windows, the variables must be set in environmental variables list.(Explained [here](https://www.architectryan.com/2018/08/31/how-to-change-environment-variables-on-windows-10/))
+On Linux/macOS:
 
-Table below shows how there variables must be set:
-| Environmental variable name        | description
-|-------------------                | -------------
-|CENTRAL_EGA_USERNAME               | The user name that you received from [CEGA website](https://ega-archive.org/)
-|CENTRAL_EGA_PASSWORD               | The password that you received from [CEGA website](https://ega-archive.org/)
-|ELIXIR_AAI_TOKEN                   | The token that you received after login here:(https://ega.elixir.no/)
+```sh
+export ELIXIR_AAI_TOKEN=...
+export CENTRAL_EGA_USERNAME=...
+export CENTRAL_EGA_PASSWORD=...
+```
 
-
+On Windows, set variables in the system/user environment variables UI.
 
 
 >for developers: the tool is pre-configured to work with 
@@ -107,11 +99,21 @@ $ lega-commander
 lega-commander [inbox | outbox | resumables | upload | download] <args>
 
  inbox:
-  -l, --list    Lists uploaded files
-  -d, --delete= Deletes uploaded file by name
+  -l, --list      Lists uploaded files
+  -d, --delete=   Deletes uploaded file by name
+  -p, --per-page= Items per page (max 10000); without --page, sets the
+                  interactive batch size
+      --page=     Page number
+      --all       Fetch *every* page in 10000-sized batches and print all files
+                  without interactive paging. Ignores --page and --per-page.
 
  outbox:
-  -l, --list  Lists exported files
+  -l, --list      Lists exported files
+  -p, --per-page= Items per page (max 10000); without --page, sets the
+                  interactive batch size
+      --page=     Page number
+      --all       Fetch *every* page in 10000-sized batches and print all files
+                  without interactive paging. Ignores --page and --per-page.
 
  resumables:
   -l, --list    Lists resumable uploads
@@ -125,7 +127,7 @@ lega-commander [inbox | outbox | resumables | upload | download] <args>
 
  download:
   -f, --file=FILE               Select a single file. By default, download selects the whole outbox.
-  --direct                      Download file contents directly to the TSD File API, bypassing the normal Local EGA proxy streaming endpoint.
+  --direct                      Download file contents directly from the TSD File API, bypassing the normal Local EGA proxy streaming endpoint.
 
 ```
 ### Example Usage
@@ -149,8 +151,8 @@ lega-commander upload  -f /path/to/a/folder/containing/c4gh/files
 ### Skipping the duplicate-file check
 
 By default, lega-commander checks whether a file with the same name already exists in the inbox before uploading.
-
-For large inboxes, this check can be slow because it requires listing existing inbox files. If you are sure that the file does not already exist, you can skip this check with `--no-duplicate-check`:
+The check is a targeted lookup of that one file name, so it stays fast even for large inboxes.
+If you are sure that the file does not already exist, you can skip the check with `--no-duplicate-check`:
 
 ```
 lega-commander upload -f /path/to/a/c4gh/file/sample-c4gh-file.c4gh --no-duplicate-check
@@ -159,11 +161,14 @@ Be aware that existing files with the same name may be overwritten if the duplic
 
 ### Inbox/outbox pagination
 
-For `inbox --list` and `outbox --list`, files are listed interactively in batches of `100`:
-press Enter to show the next batch, `q` to stop. On its own, `--page` selects the page the listing starts from.
-`--per-page` changes the batch size; the accepted range is `1` to `10000`, values outside it are rejected with an error message.
-Provide `--per-page` together with `--page` to print a single page without the interactive prompt.
-Use `--all` to fetch all pages in internal batches of `10000` and print one combined output (no Enter prompt between pages). With `--all`, `--page` and `--per-page` are ignored.
+For `inbox --list` and `outbox --list`:
+
+- If `--per-page` is omitted, listing is interactive in batches of `100` (starting at `--page`, default `1`).
+- If `--per-page` is provided without `--page`, listing is interactive starting from the first page with that batch size.
+- If `--per-page` and `--page` are both provided, a single page is printed (no interactive prompt).
+- `--per-page` must be between `1` and `10000`.
+- `--all` fetches all pages and prints one combined output; with `--all`, `--page` and `--per-page` are ignored.
+- In non-interactive stdin (pipes/scripts), prompts are skipped and next pages are fetched automatically.
 
 ### Downloading the outbox
 
