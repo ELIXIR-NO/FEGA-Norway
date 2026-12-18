@@ -321,27 +321,22 @@ func streamerWithInbox(t *testing.T, inbox inboxStub, direct bool) Streamer {
 }
 
 func TestUploadRefusesAFileAlreadyInTheInbox(t *testing.T) {
-	err := streamerWithInbox(t, inboxStub{inInbox: true}, false).Upload(file.Name(), false, false, false)
-	if err == nil || !strings.Contains(err.Error(), "is already in the inbox") {
-		t.Errorf("error: %v (expected: already in the inbox)", err)
-	}
-
-	err = streamerWithInbox(t, inboxStub{inInbox: true}, true).Upload(file.Name(), false, true, false)
-	if err == nil || !strings.Contains(err.Error(), "is already uploaded") {
-		t.Errorf("direct error: %v (expected: already uploaded)", err)
+	for _, direct := range []bool{false, true} {
+		err := streamerWithInbox(t, inboxStub{inInbox: true}, direct).Upload(file.Name(), false, direct, false)
+		if err == nil || !strings.Contains(err.Error(), "is already in the inbox") {
+			t.Errorf("direct=%v: error: %v (expected: already in the inbox)", direct, err)
+		}
 	}
 }
 
 func TestUploadWhenTheDuplicateCheckFails(t *testing.T) {
 	failing := inboxStub{err: errors.New("502 Bad Gateway")}
 
-	if err := streamerWithInbox(t, failing, false).Upload(file.Name(), false, false, false); err != nil {
-		t.Errorf("error: %v (expected: proxy mode uploads without the check)", err)
-	}
-
-	err := streamerWithInbox(t, failing, true).Upload(file.Name(), false, true, false)
-	if err == nil || err.Error() != "502 Bad Gateway" {
-		t.Errorf("direct error: %v (expected: direct mode stops on the check's failure)", err)
+	for _, direct := range []bool{false, true} {
+		err := streamerWithInbox(t, failing, direct).Upload(file.Name(), false, direct, false)
+		if err == nil || !strings.Contains(err.Error(), "cannot verify whether") || !strings.Contains(err.Error(), "502 Bad Gateway") {
+			t.Errorf("direct=%v: error: %v (expected: the upload stops on the check's failure)", direct, err)
+		}
 	}
 }
 

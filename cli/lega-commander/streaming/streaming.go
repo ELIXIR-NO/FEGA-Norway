@@ -194,7 +194,11 @@ func (s defaultStreamer) uploadFile(file *os.File, stat os.FileInfo, uploadID *s
 	if !noDuplicateCheck {
 		inInbox, err := s.fileManager.InboxHasFile(fileName)
 		if err != nil {
-			fmt.Println("Could not read previous uploaded files, this is ok if it's your first upload")
+			return fmt.Errorf(
+				"cannot verify whether %q already exists in the inbox: %w",
+				fileName,
+				err,
+			)
 		} else if inInbox {
 			return fmt.Errorf(
 				"File %s is already in the inbox.\n"+
@@ -450,10 +454,20 @@ func (s *defaultStreamer) uploadFileWithoutProxy(file *os.File, stat os.FileInfo
 	if !noDuplicateCheck {
 		inInbox, err := s.fileManager.InboxHasFile(fileName)
 		if err != nil {
-			return err
+			return fmt.Errorf(
+				"cannot verify whether %q already exists in the inbox: %w",
+				fileName,
+				err,
+			)
 		}
 		if inInbox {
-			return errors.New("File " + file.Name() + " is already uploaded. Please, remove it from the Inbox first: lega-commander inbox -d " + fileName)
+			return fmt.Errorf(
+				"File %s is already in the inbox.\n"+
+					"If you want to replace it, remove it first using:\n"+
+					"  lega-commander inbox -d %s",
+				file.Name(),
+				fileName,
+			)
 		}
 	}
 	configuration := conf.NewConfiguration()
