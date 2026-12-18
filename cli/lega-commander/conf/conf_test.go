@@ -1,7 +1,11 @@
 package conf
 
 import (
+	"os"
 	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt"
 )
 
 func TestNewConfigurationSameInstance(t *testing.T) {
@@ -38,6 +42,88 @@ func TestGetElixirAAIToken(t *testing.T) {
 	configuration := NewConfiguration()
 	if configuration.GetElixirAAIToken() != "3" {
 		t.Error()
+	}
+}
+
+func tokenExpiringIn(t *testing.T, validity time.Duration) string {
+	t.Helper()
+	claims := jwt.MapClaims{"exp": time.Now().Add(validity).Unix()}
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+// The token file left by a renewal takes over from the environment, until a new login puts a
+// token there that lasts longer.
+func TestTokensComeFromTheTokenFileOrTheEnvironment(t *testing.T) {
+	older, newer := tokenExpiringIn(t, time.Hour), tokenExpiringIn(t, 24*time.Hour)
+	tests := []struct {
+		name              string
+		token             string // ELIXIR_AAI_TOKEN
+		file              string // content of the token file, none if empty
+		wantToken         string
+		wantFromTokenFile bool
+	}{
+		{"no token file", older, "", older, false},
+		{"token file from a renewal", older, `{"accessToken":"` + newer + `","refreshToken":"file-refresh"}`, newer, true},
+		{"token file left by an earlier login", newer, `{"accessToken":"` + older + `","refreshToken":"file-refresh"}`, newer, false},
+		{"token file only", "", `{"accessToken":"` + older + `","refreshToken":"file-refresh"}`, older, true},
+		{"token file is not JSON", older, "not JSON", older, false},
+		{"token file without an access token", older, `{"refreshToken":"file-refresh"}`, older, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv("ELIXIR_AAI_TOKEN", test.token)
+			t.Setenv("ELIXIR_AAI_REFRESH_TOKEN", "environment-refresh")
+			if test.file != "" {
+				if err := os.WriteFile(TokenFile, []byte(test.file), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			configuration := NewConfiguration()
+
+			if token := configuration.GetElixirAAIToken(); token != test.wantToken {
+				t.Errorf("got another access token than expected")
+			}
+			// The refresh token has to be the one that belongs to the access token.
+			wantRefreshToken := "environment-refresh"
+			if test.wantFromTokenFile {
+				wantRefreshToken = "file-refresh"
+			}
+			if refreshToken := configuration.GetElixirAAIRefreshToken(); refreshToken != wantRefreshToken {
+				t.Errorf("got refresh token %q, want %q", refreshToken, wantRefreshToken)
+			}
+		})
+	}
+}
+
+func TestSetElixirAAITokensKeepsThemForThisRunAndTheNext(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("ELIXIR_AAI_TOKEN", "old-access")
+	t.Setenv("ELIXIR_AAI_REFRESH_TOKEN", "old-refresh")
+	configuration := NewConfiguration()
+
+	configuration.SetElixirAAITokens("new-access", "new-refresh")
+
+	if configuration.GetElixirAAIToken() != "new-access" || configuration.GetElixirAAIRefreshToken() != "new-refresh" {
+		t.Error("the new tokens are not the ones in use")
+	}
+	content, err := os.ReadFile(TokenFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != `{"accessToken":"new-access","refreshToken":"new-refresh"}` {
+		t.Errorf("token file holds %s", content)
+	}
+	info, err := os.Stat(TokenFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if permissions := info.Mode().Perm(); permissions != 0600 {
+		t.Errorf("token file has permissions %o, want it readable by its owner only", permissions)
 	}
 }
 

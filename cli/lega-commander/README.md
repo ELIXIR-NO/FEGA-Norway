@@ -91,6 +91,19 @@ Table below shows how there variables must be set:
 |CENTRAL_EGA_USERNAME               | The user name that you received from [CEGA website](https://ega-archive.org/)
 |CENTRAL_EGA_PASSWORD               | The password that you received from [CEGA website](https://ega-archive.org/)
 |ELIXIR_AAI_TOKEN                   | The token that you received after login here:(https://ega.elixir.no/)
+|ELIXIR_AAI_REFRESH_TOKEN           | Optional. The refresh token from the same page, if it offers one. With it, lega-commander renews the token an hour before it expires, so a transfer can run longer than 24 hours
+
+After a renewal, lega-commander saves both tokens in the file `.lega-commander-tokens.json` in the
+directory it runs in. The next run started in that directory carries on with them, so a loop that
+calls lega-commander once per file keeps working. You can also create the file yourself instead of
+setting the two token variables:
+
+```
+{"accessToken":"...","refreshToken":"..."}
+```
+
+After a new login, the token in `ELIXIR_AAI_TOKEN` expires later than the one in the file and is
+used again. The file holds credentials: keep it to yourself and delete it when you are done.
 
 
 
