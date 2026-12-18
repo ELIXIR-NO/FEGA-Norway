@@ -21,6 +21,10 @@ public enum ErrorCode {
       HttpStatus.UNAUTHORIZED,
       "Invalid LS AAI token",
       "The LS AAI token is invalid, expired or not issued for this service."),
+  REFRESH_TOKEN_INVALID(
+      HttpStatus.UNAUTHORIZED,
+      "Invalid refresh token",
+      "The refresh token is invalid or expired; log in again to get a new one."),
   EGA_AUTH_FAILED(
       HttpStatus.UNAUTHORIZED,
       "EGA authentication failed",

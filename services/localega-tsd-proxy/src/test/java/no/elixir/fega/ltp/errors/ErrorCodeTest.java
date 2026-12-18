@@ -18,6 +18,7 @@ class ErrorCodeTest {
       Map.ofEntries(
           Map.entry("MISSING_CREDENTIALS", 401),
           Map.entry("ELIXIR_AAI_TOKEN_INVALID", 401),
+          Map.entry("REFRESH_TOKEN_INVALID", 401),
           Map.entry("EGA_AUTH_FAILED", 401),
           Map.entry("ADMIN_AUTH_FAILED", 401),
           Map.entry("VISA_DENIED", 403),

@@ -71,12 +71,19 @@ public class LocalEGATSDProxyApplication {
         .exceptionHandling(exception -> exception.authenticationEntryPoint(entryPoint))
         .csrf(AbstractHttpConfigurer::disable)
         .securityMatcher(
-            "/token.html", "/token", "/user", "/oauth2/authorization/elixir-aai", "/oidc-protected")
+            "/token.html",
+            "/token",
+            "/refresh-token",
+            "/user",
+            "/oauth2/authorization/elixir-aai",
+            "/oidc-protected")
         .authorizeHttpRequests(request ->
             request
                 .requestMatchers("/token.html")
                 .authenticated()
                 .requestMatchers("/token")
+                .authenticated()
+                .requestMatchers("/refresh-token")
                 .authenticated()
                 .requestMatchers("/user")
                 .authenticated())
@@ -91,7 +98,8 @@ public class LocalEGATSDProxyApplication {
   @Bean
   public ClientRegistrationRepository clientRegistrationRepository(
       @Value("${elixir.client.id}") String elixirAAIClientId,
-      @Value("${elixir.client.secret}") String elixirAAIClientSecret) {
+      @Value("${elixir.client.secret}") String elixirAAIClientSecret,
+      @Value("${elixir.client.scopes}") String[] elixirAAIClientScopes) {
     return new InMemoryClientRegistrationRepository(
         ClientRegistration.withRegistrationId("elixir-aai")
             .clientId(elixirAAIClientId)
@@ -99,7 +107,7 @@ public class LocalEGATSDProxyApplication {
             .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
             .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
             .redirectUri(redirectUri)
-            .scope("openid", "ga4gh_passport_v1")
+            .scope(elixirAAIClientScopes)
             .authorizationUri(aaiBase + "/oidc/authorize")
             .tokenUri(aaiBase + "/oidc/token")
             .userInfoUri(aaiBase + "/oidc/userinfo")

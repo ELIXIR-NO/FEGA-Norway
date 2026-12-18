@@ -111,6 +111,8 @@ java -jar build/libs/localega-tsd-proxy.jar
 ### Authentication
 
 - `GET /token` - Retrieve access token
+- `GET /refresh-token` - Retrieve refresh token (only if the login requested `offline_access`)
+- `POST /token/refresh` - Exchange a refresh token for a new access token
 - `GET /user` - Retrieve user information
 
 ### File Operations
