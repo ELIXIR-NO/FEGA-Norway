@@ -200,8 +200,13 @@ func (s defaultStreamer) uploadFile(file *os.File, stat os.FileInfo, uploadID *s
 				err,
 			)
 		} else if inInbox {
-			return errors.New("File " + file.Name() + " is already uploaded. Please, remove it from the Inbox first: lega-commander inbox -d " + fileName)
-
+			return fmt.Errorf(
+				"File %s is already in the inbox.\n"+
+					"If you want to replace it, remove it first using:\n"+
+					"  lega-commander inbox -d %s",
+				file.Name(),
+				fileName,
+			)
 		}
 	}
 
@@ -456,7 +461,13 @@ func (s *defaultStreamer) uploadFileWithoutProxy(file *os.File, stat os.FileInfo
 			)
 		}
 		if inInbox {
-			return errors.New("File " + file.Name() + " is already uploaded. Please, remove it from the Inbox first: lega-commander inbox -d " + fileName)
+			return fmt.Errorf(
+				"File %s is already in the inbox.\n"+
+					"If you want to replace it, remove it first using:\n"+
+					"  lega-commander inbox -d %s",
+				file.Name(),
+				fileName,
+			)
 		}
 	}
 	configuration := conf.NewConfiguration()
