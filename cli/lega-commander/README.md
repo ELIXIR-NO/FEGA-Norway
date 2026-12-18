@@ -95,9 +95,10 @@ Table below shows how there variables must be set:
 
 
 
->for developers: the tool is pre-configured to work with 
- Norwegian Federated EGA instance: https://ega.elixir.no.
- If you want to specify another instance, you can set `LOCAL_EGA_INSTANCE_URL` environment variable. 
+>for developers: the tool is pre-configured to work with
+Norwegian Federated EGA instance: https://ega.elixir.no.
+If you want to specify another instance, you can set `LOCAL_EGA_INSTANCE_URL` environment variable.
+
 
 
 ## Usage
@@ -107,11 +108,19 @@ $ lega-commander
 lega-commander [inbox | outbox | resumables | upload | download] <args>
 
  inbox:
-  -l, --list    Lists uploaded files
-  -d, --delete= Deletes uploaded file by name
+  -l, --list      Lists uploaded files
+  -d, --delete=   Deletes uploaded file by name
+  -p, --per-page= Items per page (max 10000); without --page, sets the
+                  interactive batch size
+      --page=     Page number
+      --all       List all files without prompting
 
  outbox:
-  -l, --list  Lists exported files
+  -l, --list      Lists exported files
+  -p, --per-page= Items per page (max 10000); without --page, sets the
+                  interactive batch size
+      --page=     Page number
+      --all       List all files without prompting
 
  resumables:
   -l, --list    Lists resumable uploads
@@ -120,12 +129,12 @@ lega-commander [inbox | outbox | resumables | upload | download] <args>
  upload:
   -f, --file=FILE or =FOLDER    File or folder to upload
   -r, --resume                  Resumes interrupted upload
-  --direct                      Upload directly to the TSD File API, bypassing the normal Local EGA proxy streaming endpoint.
+  --direct                      Upload files directly to TSD
   --no-duplicate-check          Skip checking whether the file already exists in the inbox before upload.
 
  download:
   -f, --file=FILE               Select a single file. By default, download selects the whole outbox.
-  --direct                      Download file contents directly to the TSD File API, bypassing the normal Local EGA proxy streaming endpoint.
+  --direct                      Download files directly from TSD
 
 ```
 ### Example Usage
@@ -149,8 +158,8 @@ lega-commander upload  -f /path/to/a/folder/containing/c4gh/files
 ### Skipping the duplicate-file check
 
 By default, lega-commander checks whether a file with the same name already exists in the inbox before uploading.
-
-For large inboxes, this check can be slow because it requires listing existing inbox files. If you are sure that the file does not already exist, you can skip this check with `--no-duplicate-check`:
+This check may take longer for large inboxes..
+If you are sure that the file does not already exist, you can skip the check with `--no-duplicate-check`:
 
 ```
 lega-commander upload -f /path/to/a/c4gh/file/sample-c4gh-file.c4gh --no-duplicate-check
@@ -159,11 +168,14 @@ Be aware that existing files with the same name may be overwritten if the duplic
 
 ### Inbox/outbox pagination
 
-For `inbox --list` and `outbox --list`, files are listed interactively in batches of `100`:
-press Enter to show the next batch, `q` to stop. On its own, `--page` selects the page the listing starts from.
-`--per-page` changes the batch size; the accepted range is `1` to `10000`, values outside it are rejected with an error message.
-Provide `--per-page` together with `--page` to print a single page without the interactive prompt.
-Use `--all` to fetch all pages in internal batches of `10000` and print one combined output (no Enter prompt between pages). With `--all`, `--page` and `--per-page` are ignored.
+For `inbox --list` and `outbox --list`:
+
+- If `--per-page` is omitted, listing is interactive in batches of `100` (starting at `--page`, default `1`).
+- If `--per-page` is provided without `--page`, listing is interactive starting from the first page with that batch size.
+- If `--per-page` and `--page` are both provided, a single page is printed (no interactive prompt).
+- `--per-page` must be between `1` and `10000`.
+- `--all` fetches all pages and prints one combined output; with `--all`, `--page` and `--per-page` are ignored.
+- When running from a script, prompts may still appear. The --all option ensures that all files are listed without prompting.
 
 ### Downloading the outbox
 
