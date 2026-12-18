@@ -104,16 +104,14 @@ lega-commander [inbox | outbox | resumables | upload | download] <args>
   -p, --per-page= Items per page (max 10000); without --page, sets the
                   interactive batch size
       --page=     Page number
-      --all       Fetch *every* page in 10000-sized batches and print all files
-                  without interactive paging. Ignores --page and --per-page.
+      --all       List all files without prompting
 
  outbox:
   -l, --list      Lists exported files
   -p, --per-page= Items per page (max 10000); without --page, sets the
                   interactive batch size
       --page=     Page number
-      --all       Fetch *every* page in 10000-sized batches and print all files
-                  without interactive paging. Ignores --page and --per-page.
+      --all       List all files without prompting
 
  resumables:
   -l, --list    Lists resumable uploads
@@ -122,12 +120,12 @@ lega-commander [inbox | outbox | resumables | upload | download] <args>
  upload:
   -f, --file=FILE or =FOLDER    File or folder to upload
   -r, --resume                  Resumes interrupted upload
-  --direct                      Upload directly to the TSD File API, bypassing the normal Local EGA proxy streaming endpoint.
+  --direct                      Upload files directly to TSD
   --no-duplicate-check          Skip checking whether the file already exists in the inbox before upload.
 
  download:
   -f, --file=FILE               Select a single file. By default, download selects the whole outbox.
-  --direct                      Download file contents directly from the TSD File API, bypassing the normal Local EGA proxy streaming endpoint.
+  --direct                      Download files directly from TSD
 
 ```
 ### Example Usage
@@ -151,7 +149,7 @@ lega-commander upload  -f /path/to/a/folder/containing/c4gh/files
 ### Skipping the duplicate-file check
 
 By default, lega-commander checks whether a file with the same name already exists in the inbox before uploading.
-The check is a targeted lookup of that one file name, so it stays fast even for large inboxes.
+This check may take longer for large inboxes..
 If you are sure that the file does not already exist, you can skip the check with `--no-duplicate-check`:
 
 ```
@@ -168,7 +166,7 @@ For `inbox --list` and `outbox --list`:
 - If `--per-page` and `--page` are both provided, a single page is printed (no interactive prompt).
 - `--per-page` must be between `1` and `10000`.
 - `--all` fetches all pages and prints one combined output; with `--all`, `--page` and `--per-page` are ignored.
-- In non-interactive stdin (pipes/scripts), prompts are skipped and next pages are fetched automatically.
+- When running from a script, prompts may still appear. The --all option ensures that all files are listed without prompting.
 
 ### Downloading the outbox
 
