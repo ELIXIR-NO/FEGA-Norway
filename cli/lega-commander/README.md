@@ -74,22 +74,31 @@ will be installed.
 
 
 ## Configuration
-Set the environment variables needed for the command(s) you run.
+Before using the lega commander, make sure all the environment variables required for authentication are set:
+>In linux and MacOS you can use below commands in commandlines  to set them:
+>
+>```
+>export CENTRAL_EGA_USERNAME=...
+>export CENTRAL_EGA_PASSWORD=...
+>export ELIXIR_AAI_TOKEN=...
+>```
 
-On Linux/macOS:
+> In windows, the variables must be set in environmental variables list.(Explained [here](https://www.architectryan.com/2018/08/31/how-to-change-environment-variables-on-windows-10/))
 
-```sh
-export ELIXIR_AAI_TOKEN=...
-export CENTRAL_EGA_USERNAME=...
-export CENTRAL_EGA_PASSWORD=...
-```
+Table below shows how there variables must be set:
+| Environmental variable name        | description
+|-------------------                | -------------
+|CENTRAL_EGA_USERNAME               | The user name that you received from [CEGA website](https://ega-archive.org/)
+|CENTRAL_EGA_PASSWORD               | The password that you received from [CEGA website](https://ega-archive.org/)
+|ELIXIR_AAI_TOKEN                   | The token that you received after login here:(https://ega.elixir.no/)
 
-On Windows, set variables in the system/user environment variables UI.
 
 
->for developers: the tool is pre-configured to work with 
- Norwegian Federated EGA instance: https://ega.elixir.no.
- If you want to specify another instance, you can set `LOCAL_EGA_INSTANCE_URL` environment variable. 
+
+>for developers: the tool is pre-configured to work with
+Norwegian Federated EGA instance: https://ega.elixir.no.
+If you want to specify another instance, you can set `LOCAL_EGA_INSTANCE_URL` environment variable.
+
 
 
 ## Usage
