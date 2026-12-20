@@ -45,6 +45,7 @@ type Streamer interface {
 	uploadFolder(folder *os.File, resume, straight, noDuplicateCheck bool) error
 	uploadFile(file *os.File, stat os.FileInfo, uploadID *string, offset int64, startChunk int64, noDuplicateCheck bool) error
 	Download(fileName string, straight bool) error
+	DownloadFiles(fileList *[]files.File, straight bool) error
 }
 
 type defaultStreamer struct {
@@ -344,6 +345,26 @@ func (s defaultStreamer) Download(fileName string, straight bool) error {
 	}
 	if !found {
 		return errors.New("File " + fileName + " not found in the outbox.")
+	}
+	return s.downloadFile(fileName, fileSize, straight)
+}
+
+// DownloadFiles downloads every file of a listing produced by FileManager.ListFiles,
+// reusing the name and size each listing entry carries so the outbox listing is
+// requested once instead of once per file.
+func (s defaultStreamer) DownloadFiles(fileList *[]files.File, straight bool) error {
+	for _, exportedFile := range *fileList {
+		if err := s.downloadFile(exportedFile.FileName, exportedFile.Size, straight); err != nil {
+			return fmt.Errorf("downloading %s: %w", exportedFile.FileName, err)
+		}
+	}
+	return nil
+}
+
+// downloadFile downloads fileName, whose outbox size fileSize spares a listing request.
+func (s defaultStreamer) downloadFile(fileName string, fileSize int64, straight bool) error {
+	if fileExists(fileName) {
+		return errors.New("File " + fileName + " exists locally, aborting.")
 	}
 	configuration := conf.NewConfiguration()
 	var endpoint string

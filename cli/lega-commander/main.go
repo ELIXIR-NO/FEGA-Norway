@@ -329,15 +329,12 @@ func main() {
 		}
 		if downloadingOptions.FileName == "" {
 			fmt.Println(aurora.Blue("File to export is not specified. Downloading the whole outbox folder."))
-			fileList, err := fileManager.ListFiles(false, 0, 10000, true)
+			fileList, err := fileManager.ListFiles(false, 0, maxPerPageLimit, true)
 			if err != nil {
 				log.Fatal(aurora.Red(err))
 			}
-			for _, file := range *fileList {
-				err = streamer.Download(file.FileName, downloadingOptions.Straight)
-				if err != nil {
-					log.Fatal(aurora.Red(err))
-				}
+			if err := streamer.DownloadFiles(fileList, downloadingOptions.Straight); err != nil {
+				log.Fatal(aurora.Red(err))
 			}
 		} else {
 			err = streamer.Download(downloadingOptions.FileName, downloadingOptions.Straight)

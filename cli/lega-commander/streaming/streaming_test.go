@@ -214,6 +214,80 @@ func TestDownloadFileLocalExists(t *testing.T) {
 	}
 }
 
+// listingCountingClient answers as mockClient does and counts outbox listing requests.
+type listingCountingClient struct {
+	mockClient
+	listCalls int
+}
+
+func (c *listingCountingClient) DoRequest(
+	method, url string,
+	body io.Reader,
+	headers, params map[string]string,
+	username, password string,
+) (*http.Response, error) {
+	if strings.HasSuffix(url, "/files") && method == http.MethodGet {
+		c.listCalls++
+	}
+	return c.mockClient.DoRequest(method, url, body, headers, params, username, password)
+}
+
+func streamerWithCountingClient(t *testing.T) (Streamer, *listingCountingClient) {
+	t.Helper()
+	counting := &listingCountingClient{}
+	var client requests.Client = counting
+	streamer, err := NewStreamer(&client, nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return streamer, counting
+}
+
+func TestDownloadAllReusesTheListing(t *testing.T) {
+	t.Chdir(t.TempDir())
+	streamer, counting := streamerWithCountingClient(t)
+
+	listing := &[]files.File{
+		{FileName: "test2.enc", Size: 100},
+		{FileName: "direct file.enc", Size: 8},
+	}
+	if err := streamer.DownloadFiles(listing, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"test2.enc", "direct file.enc"} {
+		got, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != "test" {
+			t.Errorf("%s: unexpected download contents %q", name, got)
+		}
+	}
+	if counting.listCalls != 0 {
+		t.Errorf("outbox listing requested %d times during DownloadFiles (expected: 0)", counting.listCalls)
+	}
+}
+
+func TestDownloadAllStopsWhenAFileExistsLocally(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("test2.enc", []byte("old"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	streamer, _ := streamerWithCountingClient(t)
+
+	listing := &[]files.File{
+		{FileName: "test2.enc", Size: 100},
+		{FileName: "direct file.enc", Size: 8},
+	}
+	err := streamer.DownloadFiles(listing, false)
+	if err == nil || !strings.Contains(err.Error(), "exists locally, aborting.") {
+		t.Fatalf("error: %v (expected: aborts on an existing local file)", err)
+	}
+	if _, statErr := os.Stat("direct file.enc"); !os.IsNotExist(statErr) {
+		t.Error("the remaining files must not download after a failure")
+	}
+}
+
 func TestDirectDownloadFile(t *testing.T) {
 	t.Chdir(t.TempDir())
 	const name = "direct file.enc"
